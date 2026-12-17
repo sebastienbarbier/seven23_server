@@ -1,9 +1,7 @@
 """
     Terms and Conditions models
 """
-import datetime
 from django.db import models
-from django.utils import timezone
 from django.contrib.auth.models import User
 from django.utils.translation import gettext_lazy as _
 from django.dispatch import receiver
@@ -37,10 +35,6 @@ class Profile(models.Model):
                                 help_text=_(u'Last call on the API as a registered user'),
                                 auto_now_add=True,
                                 editable=False)
-    stripe_customer_id = models.CharField(max_length=255, blank=True)
-    valid_until = models.DateTimeField(_(u'Valid until'),
-                                help_text=_(u'On SASS, this is the validation date'),
-                                default=timezone.now)
     key_verified = models.BooleanField(_(u'Key verified'),
                                 help_text=_(u'Private key has been verified and saved by user'),
                                 default=False)
@@ -55,8 +49,6 @@ class Profile(models.Model):
                     [settings.CONTACT_EMAIL],
                     fail_silently=False
                 )
-
-            self.valid_until = timezone.now() + datetime.timedelta(days=settings.TRIAL_PERIOD)
 
         super(Profile, self).save(*args, **kwargs) # Call the "real" save() method
 

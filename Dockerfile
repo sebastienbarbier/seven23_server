@@ -1,6 +1,6 @@
 FROM python:3.12-slim-bookworm
 
-COPY --from=ghcr.io/astral-sh/uv:0.12.1 /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.17 /uv /uvx /bin/
 
 WORKDIR /app
 RUN mkdir /app/collectstatic /opt/venv
@@ -17,7 +17,7 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 # Dart Sass standalone binary (replaces heavy libsass / C++ toolchain).
 ARG TARGETARCH
-ARG SASS_VERSION=1.102.0
+ARG SASS_VERSION=1.109.0
 RUN case "$TARGETARCH" in \
       amd64) SASS_ARCH=x64 ;; \
       arm64) SASS_ARCH=arm64 ;; \

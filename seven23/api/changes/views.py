@@ -10,7 +10,7 @@ from seven23.bulk import BulkModelViewSet
 
 from seven23.models.transactions.models import Change
 from seven23.models.transactions.serializers import ChangeSerializer
-from seven23.api.permissions import CanWriteAccount, IsPaid
+from seven23.api.permissions import CanWriteAccount
 
 class ChangesFilter(django_filters.rest_framework.FilterSet):
     last_edited = django_filters.IsoDateTimeFilter(lookup_expr='gt')
@@ -27,7 +27,7 @@ class ApiChange(BulkModelViewSet):
         Deliver Change objects
     """
     serializer_class = ChangeSerializer
-    permission_classes = (permissions.IsAuthenticated, CanWriteAccount, IsPaid)
+    permission_classes = (permissions.IsAuthenticated, CanWriteAccount)
     filter_backends = (DjangoFilterBackend,)
     filterset_class = ChangesFilter
 

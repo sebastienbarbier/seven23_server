@@ -13,8 +13,6 @@ from rest_framework.authtoken.models import Token
 
 from seven23 import settings
 from seven23.models.terms.models import TermsAndConditions
-from seven23.models.saas.serializers import PriceSerializer, StripeSubscriptionSerializer
-from seven23.models.saas.models import Price
 
 from allauth.account.models import EmailAddress
 
@@ -28,20 +26,11 @@ def api_init(request):
     # Return API Version.
     result['version'] = settings.VERSION
     result['api_version'] = settings.API_VERSION
-    result['saas'] = settings.SAAS
+    # Kept for older installed apps. The hosted service is free, so saas is always false.
+    result['saas'] = False
     result['allow_account_creation'] = settings.ALLOW_ACCOUNT_CREATION
     result['contact'] = settings.CONTACT_EMAIL
     result['subscription'] = False
-
-    if hasattr(request.user, 'stripe'):
-        result['subscription'] = StripeSubscriptionSerializer(request.user.stripe).data
-        result['subscription_price'] = PriceSerializer(request.user.stripe.price).data
-
-    if result['saas']:
-        result['stripe_product'] = settings.STRIPE_PRODUCT
-        result['stripe_prices'] = PriceSerializer(list(Price.objects.all()), many=True).data
-        result['trial_period'] = settings.TRIAL_PERIOD
-        result['stripe_key'] = settings.STRIPE_PUBLIC_KEY
 
     try:
         terms = TermsAndConditions.objects.latest('date')

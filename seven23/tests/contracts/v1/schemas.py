@@ -25,12 +25,8 @@ INIT_ANONYMOUS_V1 = {
     'subscription': AnyOf(bool, dict),
     'terms_and_conditions_date': Nullable(ISO_DATE),
     'terms_and_conditions': Nullable(str),
-    # Present only when saas=True
-    'stripe_product': Optional(Nullable(str)),
-    'stripe_prices': Optional(list),
-    'trial_period': Optional(int),
-    'stripe_key': Optional(Nullable(str)),
-    'subscription_price': Optional(dict),
+    # saas and subscription are always false since the Stripe removal.
+    # stripe_product, stripe_prices, trial_period, stripe_key and subscription_price are gone.
 }
 
 

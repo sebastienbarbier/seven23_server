@@ -9,7 +9,6 @@ from rest_framework import routers
 
 from seven23.api.views import api_init
 from seven23.api.users.views import revoke_token, email, delete_user
-from seven23.api.saas.views import StripeGenerateSession, StripeWebhook
 
 from seven23 import settings
 
@@ -40,10 +39,4 @@ if settings.ALLOW_ACCOUNT_CREATION:
 
     urlpatterns = urlpatterns + [
         path(r'v1/rest-auth/registration/', include('dj_rest_auth.registration.urls')),
-    ]
-
-if settings.SAAS:
-    urlpatterns = urlpatterns + [
-        path(r'v1/stripe/session', StripeGenerateSession, name='api.stripe.session'),
-        path(r'v1/stripe/webhook', StripeWebhook, name='api.stripe.webhook'),
     ]

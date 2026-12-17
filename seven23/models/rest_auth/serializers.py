@@ -10,7 +10,7 @@ from allauth.account.forms import default_token_generator
 from drf_writable_nested import WritableNestedModelSerializer
 
 from seven23.models.currency.models import Currency
-from seven23.models.profile.serializers import DatetimeSerializer, ProfileSerializer
+from seven23.models.profile.serializers import ProfileSerializer
 
 # Get the UserModel
 UserModel = get_user_model()
@@ -37,7 +37,11 @@ class UserSerializer(WritableNestedModelSerializer):
             return False
 
     def get_valid_until(self, obj):
-        return DatetimeSerializer(obj.profile).data['valid_until']
+        # Kept for older installed apps. Subscriptions are gone, so the expiry is a fixed
+        # date far in the future. It must not be null: older web apps test
+        # new Date(valid_until) < new Date(), and new Date(null) is 1970, which they
+        # would report as an expired subscription.
+        return '9999-12-31T23:59:59Z'
 
 
 class PasswordResetSerializer(serializers.Serializer):
