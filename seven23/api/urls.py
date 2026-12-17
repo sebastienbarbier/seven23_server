@@ -5,9 +5,8 @@ from django.urls import include, path
 from django.contrib import admin
 
 from rest_framework.authtoken import views
-from rest_framework import routers
 
-from seven23.api.views import api_init
+from seven23.api.views import api_health, api_init
 from seven23.api.users.views import revoke_token, email, delete_user
 
 from seven23 import settings
@@ -19,6 +18,8 @@ urlpatterns = [
     path(r'api-token-auth', views.obtain_auth_token),
     # Get server instance configurations: api_version, allow_account_creation, id, is_authenticated
     path(r'init', api_init, name='api.init'),
+    # Container health check: unauthenticated, checks the database connection
+    path(r'health', api_health, name='api.health'),
     # Accounts from allauth
     path(r'accounts/',        include('allauth.urls')),
     # Set of entrypoint for v1

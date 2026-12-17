@@ -39,4 +39,9 @@ COPY --chown=seven23 . .
 USER seven23
 EXPOSE 8000
 
+# Container health check used by Docker and Coolify. Honors PORT (default 8000).
+# The start period covers scss compilation, collectstatic, migrations and fixtures at startup.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD python -c "import os, sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:%s/api/health' % os.environ.get('PORT', '8000'), timeout=4).status == 200 else 1)"
+
 ENTRYPOINT [ "/app/docker/entrypoint.sh" ]

@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [1.7.1] - 2026-12-17
+
+### ✨ Feature
+
+- Add a Docker **HEALTHCHECK** to the image, so Docker and Coolify report the container as healthy or unhealthy instead of unknown
+- Add **`GET /api/health`**, an unauthenticated endpoint that returns `{"status": "ok"}` when the database answers and 503 otherwise. Like the other API routes, it returns 503 in maintenance mode
+
 ## [1.7.0] - 2026-12-17
 
 ### ✨ Feature

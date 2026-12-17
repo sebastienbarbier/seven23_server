@@ -3,18 +3,16 @@
 """
 
 import json
-import os
-import markdown2
-from django.http import HttpResponse
 
-from django.db import models
+import markdown2
+from django.http import HttpResponse, JsonResponse
+from django.views.decorators.http import require_GET
+
+from django.db import DatabaseError, connection
 from rest_framework.decorators import api_view
-from rest_framework.authtoken.models import Token
 
 from seven23 import settings
 from seven23.models.terms.models import TermsAndConditions
-
-from allauth.account.models import EmailAddress
 
 @api_view(["GET"])
 def api_init(request):
@@ -37,9 +35,24 @@ def api_init(request):
         result['terms_and_conditions_date'] = terms.date.strftime("%Y-%m-%d")
         result['terms_and_conditions'] = markdown2.markdown(terms.markdown)
     except TermsAndConditions.DoesNotExist:
-       result['terms_and_conditions_date'] = None
-       result['terms_and_conditions'] = None
+        result['terms_and_conditions_date'] = None
+        result['terms_and_conditions'] = None
 
     # Return json format string.
     j = json.dumps(result, separators=(',', ':'))
-    return HttpResponse(j, content_type='application/json')
+    return HttpResponse(j, content_type='application/json')  # pylint: disable=http-response-with-content-type-json
+
+
+@require_GET
+def api_health(request):
+    """
+        Lightweight health check for Docker and orchestrators.
+        Returns 200 when the database answers, 503 otherwise.
+    """
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT 1')
+            cursor.fetchone()
+    except DatabaseError:
+        return JsonResponse({'status': 'error'}, status=503)
+    return JsonResponse({'status': 'ok'})
