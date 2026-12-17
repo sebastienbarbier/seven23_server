@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - Run the test suite with ``--parallel auto`` (local docs and GitHub Actions CI)
 - Update **all dependencies** to their latest versions, including Django from 6.0.7 to 6.1.4, djangorestframework from 3.17.1 to 3.18.3, django-allauth from 65.18.0 to 65.23.1, stripe from 15.4.0 to 17.1.0, sentry-sdk from 2.66.1 to 3.1.0 and gunicorn from 26.0.0 to 27.0.1
 - Update **Dockerfile** tooling: uv from 0.12.1 to 0.13.17 and Dart Sass from 1.102.0 to 1.109.0
-- Update **GitHub Actions**: actions/checkout from v5 to v7 and astral-sh/setup-uv from v7 to v10
+- Update **GitHub Actions**: actions/checkout from v5 to v7 and astral-sh/setup-uv from v7 to v10.4.2
 
 ### 🐛 Bug Fixes
 
