@@ -10,7 +10,7 @@ from seven23.bulk import BulkModelViewSet
 
 from seven23.models.transactions.models import DebitsCredits
 from seven23.models.transactions.serializers import DebitsCreditsSerializer
-from seven23.api.permissions import CanWriteAccount, IsPaid
+from seven23.api.permissions import CanWriteAccount
 
 class DebitscreditsFilter(django_filters.rest_framework.FilterSet):
     last_edited = django_filters.IsoDateTimeFilter(lookup_expr='gt')
@@ -21,7 +21,7 @@ class DebitscreditsFilter(django_filters.rest_framework.FilterSet):
 
 class ApiDebitscredits(BulkModelViewSet):
     serializer_class = DebitsCreditsSerializer
-    permission_classes = (permissions.IsAuthenticated, CanWriteAccount, IsPaid)
+    permission_classes = (permissions.IsAuthenticated, CanWriteAccount)
     filter_backends = (DjangoFilterBackend,)
     filterset_class = DebitscreditsFilter
 

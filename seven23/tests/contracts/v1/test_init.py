@@ -15,7 +15,8 @@ class InitContractTest(ApiContractTestCase):
         data = self.assertJsonResponse(response, INIT_ANONYMOUS_V1)
         self.assertApiVersionContract(data)
         self.assertEqual(data['version'], settings.VERSION)
-        self.assertEqual(data['saas'], settings.SAAS)
+        self.assertIs(data['saas'], False)
+        self.assertIs(data['subscription'], False)
         self.assertEqual(data['allow_account_creation'], settings.ALLOW_ACCOUNT_CREATION)
 
     def test_init_authenticated_shape(self):

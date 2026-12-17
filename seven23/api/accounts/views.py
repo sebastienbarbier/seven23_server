@@ -9,7 +9,6 @@ from django.contrib.auth.models import User
 from rest_framework import viewsets, generics, permissions
 from seven23.bulk import BulkModelViewSet
 
-from seven23.api.permissions import IsPaid
 from seven23.models.accounts.models import Account
 from seven23.models.accounts.serializers import AccountSerializer
 
@@ -18,7 +17,7 @@ class AccountsList(BulkModelViewSet):
         Distribute Account model object
     """
     serializer_class = AccountSerializer
-    permission_classes = (permissions.IsAuthenticated, IsPaid)
+    permission_classes = (permissions.IsAuthenticated,)
 
     def get_queryset(self):
         if self.request.user.is_anonymous:

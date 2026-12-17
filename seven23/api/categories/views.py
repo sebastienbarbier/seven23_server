@@ -11,7 +11,7 @@ from seven23.bulk import BulkModelViewSet
 
 from seven23.models.categories.models import Category
 from seven23.models.categories.serializers import CategorySerializer
-from seven23.api.permissions import CanWriteAccount, IsPaid
+from seven23.api.permissions import CanWriteAccount
 
 class CategoriesFilter(django_filters.rest_framework.FilterSet):
     last_edited = django_filters.IsoDateTimeFilter(lookup_expr='gt')
@@ -24,7 +24,7 @@ class ApiCategories(BulkModelViewSet):
         Deliver Categor model object
     """
     serializer_class = CategorySerializer
-    permission_classes = (permissions.IsAuthenticated, CanWriteAccount, IsPaid)
+    permission_classes = (permissions.IsAuthenticated, CanWriteAccount)
     filter_backends = (DjangoFilterBackend,)
     filterset_class = CategoriesFilter
 

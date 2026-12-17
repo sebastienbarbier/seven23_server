@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 ### 🗑 Removed
 
 - Remove unused **django-mptt** and **django-colorfield**, and with them **Pillow**. Old categories migrations now use plain Django fields and produce identical SQL
+- Remove **Stripe** and the paid SaaS mode: the `stripe` dependency, the Stripe API routes, the saas models, admin and serializers, and the `SAAS`, `TRIAL_PERIOD` and `STRIPE_*` settings with their startup checks
+- Remove the **`/paid/` page**
+- Remove the **`IsPaid` write gating**, so writes no longer depend on a subscription
+- Migration `saas.0020` drops the `saas_price` and `saas_stripesubscription` tables, and migration `profile.0017` removes `Profile.valid_until` and `Profile.stripe_customer_id`. This data removal is **irreversible**, so back up the database before upgrading if you need it
+- Keep `/api/init` keys `saas` and `subscription`, now always `false`, and the user details key `valid_until`, now always `9999-12-31T23:59:59Z`, so older installed apps keep working without an `api_version` change
 
 ### 🐛 Bug Fixes
 
