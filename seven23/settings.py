@@ -184,8 +184,6 @@ TEMPLATES = [
 
 # Application definition
 INSTALLED_APPS = (
-    'mptt',
-    'colorfield',
     'sass_processor',
     'compressor',
     'django.contrib.admin',

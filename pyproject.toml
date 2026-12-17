@@ -11,8 +11,6 @@ dependencies = [
     "dj-rest-auth==7.2.0",
     "drf-spectacular==0.30.0",
     "drf-writable-nested==0.7.2",
-    "django-mptt==0.22.0",
-    "django-colorfield==0.14.0",
     "django-sass-processor==1.4.2",
     "django-sass-processor-dart-sass==0.1.0",
     "django-compressor==4.7.0",
