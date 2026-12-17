@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - Update **all dependencies** to their latest versions, including Django from 6.0.7 to 6.1.4, djangorestframework from 3.17.1 to 3.18.3, django-allauth from 65.18.0 to 65.23.1, stripe from 15.4.0 to 17.1.0, sentry-sdk from 2.66.1 to 3.1.0 and gunicorn from 26.0.0 to 27.0.1
 - Update **Dockerfile** tooling: uv from 0.12.1 to 0.13.17 and Dart Sass from 1.102.0 to 1.109.0
 - Update **GitHub Actions**: actions/checkout from v5 to v7 and astral-sh/setup-uv from v7 to v10.4.2
+- Update **Docker publish workflow** actions to pinned latest versions: docker/login-action v4.8.0, docker/metadata-action v6.2.0 and docker/build-push-action v7.4.0
+
+### 🗑 Removed
+
+- Remove unused **django-mptt** and **django-colorfield**, and with them **Pillow**. Old categories migrations now use plain Django fields and produce identical SQL
 
 ### 🐛 Bug Fixes
 
@@ -24,7 +29,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### 🔒 Security
 
-- Fix known vulnerabilities in **dependencies**: Pillow from 10.4.0 to 13.0.0, urllib3 from 1.26.15 to 2.8.1, sqlparse from 0.5.5 to 0.6.1, certifi from 2026.7.22 to 2026.11.20, Jinja2 from 3.1.2 to 3.1.6, idna from 3.4 to 3.22, plus the Django and djangorestframework updates listed above
+- Fix known vulnerabilities in **dependencies**: Pillow from 10.4.0 to 13.0.0, urllib3 from 1.26.15 to 2.8.1, sqlparse from 0.5.5 to 0.6.1, certifi from 2026.7.22 to 2026.11.20, Jinja2 from 3.1.2 to 3.1.6, idna from 3.4 to 3.22, plus the Django and djangorestframework updates listed above. Pillow was later removed entirely, see Removed
 - Update development dependency **pylint** from 4.0.6 to 4.2.0
 
 <!---
