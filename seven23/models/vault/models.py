@@ -13,6 +13,16 @@ from django.utils.translation import gettext_lazy as _
 class VaultKeySlot(models.Model):
     """One way for a user to unwrap their vault key."""
 
+    # A user needs a handful of factors (passkey, passphrase, recovery), not a
+    # place to store arbitrary blobs. Lengths cover base64 wrapped keys and
+    # WebAuthn credential ids without accepting multi-megabyte rows.
+    MAX_SLOTS_PER_USER = 8
+    MAX_CREDENTIAL_ID_LENGTH = 512
+    MAX_SALT_LENGTH = 256
+    MAX_IV_LENGTH = 128
+    MAX_WRAPPED_KEY_LENGTH = 4096
+    MAX_KDF_PARAMS_BYTES = 4096
+
     KIND_PASSKEY_PRF = 'passkey_prf'
     KIND_PASSPHRASE = 'passphrase'
     KIND_RECOVERY_KEY = 'recovery_key'
@@ -29,10 +39,15 @@ class VaultKeySlot(models.Model):
     )
     kind = models.CharField(_('Kind'), max_length=32, choices=KIND_CHOICES)
     label = models.CharField(_('Label'), max_length=255)
-    credential_id = models.TextField(_('Credential id'), blank=True, null=True)
-    salt = models.TextField(_('Salt'))
-    iv = models.TextField(_('IV'))
-    wrapped_key = models.TextField(_('Wrapped key'))
+    credential_id = models.CharField(
+        _('Credential id'),
+        max_length=512,
+        blank=True,
+        null=True,
+    )
+    salt = models.CharField(_('Salt'), max_length=256)
+    iv = models.CharField(_('IV'), max_length=128)
+    wrapped_key = models.CharField(_('Wrapped key'), max_length=4096)
     kdf_params = models.JSONField(_('KDF parameters'), blank=True, null=True)
     created_at = models.DateTimeField(_('Created at'), auto_now_add=True)
 

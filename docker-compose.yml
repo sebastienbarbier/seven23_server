@@ -4,15 +4,27 @@
 #   # set POSTGRES_PASSWORD, IDENTITY_SECRET_KEY, JWT_PRIVATE_KEY, SEVEN23_SECRET_KEY
 #   docker compose up --build -d
 #
-# Identity: http://localhost:8010  (or your public HTTPS host)
-# Seven23:  http://localhost:8000
+# Identity: http://127.0.0.1:8010  (or your public HTTPS host)
+# Seven23:  http://127.0.0.1:8000
+#
+# Published ports bind 127.0.0.1. Put a TLS proxy in front and set
+# SEVEN23_BIND / IDENTITY_BIND to 0.0.0.0 only when you mean to.
 #
 # Seven23 uses the image entrypoint: migrate, collectstatic, gunicorn.
 # There is no source bind-mount. Identity CORS is an explicit origin list
 # (CORS_ALLOW_ALL_ORIGINS is false). DEBUG is false on both apps.
 #
-# Local HTTP only: set IDENTITY_SECURE_SSL_REDIRECT=false (and the cookie
-# flags) in .env. A public HTTPS host should leave those at true.
+# Postgres creates two login roles (seven23_app and identity_app). Each can
+# connect to only one database. Redis requires REDIS_PASSWORD.
+#
+# A blank SHELLUI_COMPANY_ID is dropped at startup so the hosted default of 8
+# applies. Set SHELLUI_COMPANY_ID=none only for a single-tenant private issuer.
+# That value refuses to start when SHELLUI_ISSUER is a public *.shellui.com host.
+#
+# Local HTTP only: set IDENTITY_SECURE_SSL_REDIRECT, IDENTITY_SESSION_COOKIE_SECURE,
+# IDENTITY_CSRF_COOKIE_SECURE, SEVEN23_SECURE_SSL_REDIRECT, SEVEN23_SESSION_COOKIE_SECURE,
+# SEVEN23_CSRF_COOKIE_SECURE to false, and SEVEN23_HSTS_SECONDS=0.
+# A public HTTPS host should leave those at their defaults.
 
 services:
   postgres:
@@ -22,6 +34,8 @@ services:
       POSTGRES_USER: seven23
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: seven23
+      SEVEN23_DB_PASSWORD: ${SEVEN23_DB_PASSWORD:?Set SEVEN23_DB_PASSWORD in .env}
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in .env}
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
@@ -34,8 +48,11 @@ services:
   redis:
     image: redis:8-alpine
     restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$REDIS_PASSWORD\" redis-cli ping | grep PONG"]
       interval: 10s
       timeout: 3s
       retries: 10
@@ -49,17 +66,17 @@ services:
       redis:
         condition: service_healthy
     ports:
-      - "${IDENTITY_PORT:-8010}:8000"
+      - "${IDENTITY_BIND:-127.0.0.1}:${IDENTITY_PORT:-8010}:8000"
     environment:
       SECRET_KEY: ${IDENTITY_SECRET_KEY:?Set IDENTITY_SECRET_KEY in .env}
       DEBUG: "false"
       JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:?Set JWT_PRIVATE_KEY in .env}
       JWT_ISSUER: ${SHELLUI_ISSUER:-http://localhost:8010}
       JWT_AUDIENCE: ${SHELLUI_AUDIENCE:-shellui}
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       ALLOWED_HOSTS: ${IDENTITY_ALLOWED_HOSTS:-localhost,127.0.0.1,identity}
       CSRF_TRUSTED_ORIGINS: ${IDENTITY_CSRF_TRUSTED_ORIGINS:-http://localhost:8010,http://localhost:3000}
-      POSTGRES_DATABASE_URL: postgresql://seven23:${POSTGRES_PASSWORD}@postgres:5432/identity
+      POSTGRES_DATABASE_URL: postgresql://identity_app:${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in .env}@postgres:5432/identity
       CORS_ALLOW_ALL_ORIGINS: "false"
       CORS_ALLOWED_ORIGINS: ${IDENTITY_CORS_ALLOWED_ORIGINS:-http://localhost:3000}
       SECURE_SSL_REDIRECT: ${IDENTITY_SECURE_SSL_REDIRECT:-true}
@@ -88,19 +105,24 @@ services:
       identity:
         condition: service_healthy
     ports:
-      - "${SEVEN23_PORT:-8000}:8000"
+      - "${SEVEN23_BIND:-127.0.0.1}:${SEVEN23_PORT:-8000}:8000"
     environment:
       DEBUG: "false"
-      DATABASE_URL: postgresql://seven23:${POSTGRES_PASSWORD}@postgres:5432/seven23
+      DATABASE_URL: postgresql://seven23_app:${SEVEN23_DB_PASSWORD:?Set SEVEN23_DB_PASSWORD in .env}@postgres:5432/seven23
       SECRET_KEY: ${SEVEN23_SECRET_KEY:?Set SEVEN23_SECRET_KEY in .env}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-admin@localhost}
       ALLOWED_HOSTS: ${SEVEN23_ALLOWED_HOSTS:-localhost,127.0.0.1}
       CSRF_TRUSTED_ORIGINS: ${SEVEN23_CSRF_TRUSTED_ORIGINS:-http://localhost:3000,http://localhost:8000}
       CORS_ALLOWED_ORIGINS: ${SEVEN23_CORS_ALLOWED_ORIGINS:-http://localhost:3000}
+      SESSION_COOKIE_SECURE: ${SEVEN23_SESSION_COOKIE_SECURE:-true}
+      CSRF_COOKIE_SECURE: ${SEVEN23_CSRF_COOKIE_SECURE:-true}
+      SECURE_SSL_REDIRECT: ${SEVEN23_SECURE_SSL_REDIRECT:-true}
+      SECURE_HSTS_SECONDS: ${SEVEN23_HSTS_SECONDS:-31536000}
       SHELLUI_ISSUER: ${SHELLUI_ISSUER:-http://localhost:8010}
       SHELLUI_JWKS_URL: ${SHELLUI_JWKS_URL:-http://identity:8000/.well-known/jwks.json}
       SHELLUI_AUDIENCE: ${SHELLUI_AUDIENCE:-shellui}
-      SHELLUI_COMPANY_ID: ${SHELLUI_COMPANY_ID:-}
+      # Blank becomes company 8 inside the entrypoint. Use "none" for single-tenant.
+      SHELLUI_COMPANY_ID: ${SHELLUI_COMPANY_ID-}
       SHELLUI_ADMIN_URL: ${SHELLUI_ADMIN_URL:-http://localhost:8010/admin/}
       EMAIL_HOST: ${EMAIL_HOST:-}
       EMAIL_PORT: ${EMAIL_PORT:-587}

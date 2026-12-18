@@ -12,6 +12,7 @@ from django.conf import settings
 from django.db import DatabaseError, connection
 from rest_framework.decorators import api_view
 
+from seven23.html_sanitize import sanitize_html
 from seven23.models.terms.models import TermsAndConditions
 
 @api_view(["GET"])
@@ -38,7 +39,7 @@ def api_init(request):
     try:
         terms = TermsAndConditions.objects.latest('date')
         result['terms_and_conditions_date'] = terms.date.strftime("%Y-%m-%d")
-        result['terms_and_conditions'] = markdown2.markdown(terms.markdown)
+        result['terms_and_conditions'] = sanitize_html(markdown2.markdown(terms.markdown))
     except TermsAndConditions.DoesNotExist:
         result['terms_and_conditions_date'] = None
         result['terms_and_conditions'] = None

@@ -1,16 +1,20 @@
-"""Find or create the Django user for a verified Shellui access token.
+"""Find or create the Django user for a Shellui access token.
 
-v1 migration: a first sign-in links ``(issuer, sub)`` to an existing local
-user when exactly one unlinked user has the same email, case-insensitively.
-Several unlinked users with that email are left untouched. Linking one of
-them would be a silent cross-account takeover, so authentication fails
-instead of creating another user or guessing.
+v1 migration links ``(issuer, sub)`` to an existing local user only when
+``email_verified`` is exactly true and exactly one unlinked, non-staff user
+has that email. Staff and superusers are never adopted: operators stay on
+``createsuperuser`` and an out-of-band link. A missing or false verification
+claim creates a new user and leaves existing rows alone.
+
+The candidate rows are locked with ``select_for_update`` when the database
+supports it. A one-to-one collision raises ``LinkConflict`` instead of
+attaching the subject to whichever row happened to win.
 """
 
 import re
 
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 
 from seven23.models.identity.models import ShelluiIdentity
 
@@ -21,6 +25,15 @@ class AmbiguousEmailLink(Exception):
     def __init__(self, email):
         super().__init__(email)
         self.email = email
+
+
+class LinkConflict(Exception):
+    """Another subject already owns the candidate user."""
+
+    def __init__(self, issuer, sub):
+        super().__init__(issuer, sub)
+        self.issuer = issuer
+        self.sub = sub
 
 
 _USERNAME_SAFE = re.compile(r'[^\w.@+-]+')
@@ -62,13 +75,44 @@ def _normalize_email(email):
     return email.strip()[:254]
 
 
+def _lock(queryset):
+    """Row-lock ``queryset`` on databases that support ``FOR UPDATE``."""
+    if connection.features.has_select_for_update:
+        return queryset.select_for_update()
+    return queryset
+
+
 def _sync_email(user, email):
-    if email and user.email != email:
+    """Copy a verified address onto ``user`` when nobody else already has it."""
+    if not email:
+        return
+    user_model = get_user_model()
+    taken = user_model.objects.filter(email__iexact=email).exclude(pk=user.pk).exists()
+    if taken:
+        return
+    if user.email != email:
         user.email = email
         user.save(update_fields=['email'])
 
 
-def _link_or_create(issuer, sub, email):
+def _adoptable_matches(email):
+    """Unlinked users who are not operators and share ``email``.
+
+    Staff and superusers are excluded so a token can never become the operator
+    by email equality. The user rows are locked for the rest of the transaction.
+    """
+    user_model = get_user_model()
+    linked_ids = ShelluiIdentity.objects.values('user_id')
+    queryset = (
+        user_model.objects
+        .filter(email__iexact=email, is_staff=False, is_superuser=False)
+        .exclude(pk__in=linked_ids)
+        .order_by('id')
+    )
+    return list(_lock(queryset))
+
+
+def _link_or_create(issuer, sub, email, email_verified):
     user_model = get_user_model()
     existing = (
         ShelluiIdentity.objects
@@ -77,15 +121,12 @@ def _link_or_create(issuer, sub, email):
         .first()
     )
     if existing is not None:
-        _sync_email(existing.user, email)
+        if email_verified:
+            _sync_email(existing.user, email)
         return existing.user
 
-    if email:
-        matches = list(
-            user_model.objects
-            .filter(email__iexact=email, shellui_identity__isnull=True)
-            .order_by('id')
-        )
+    if email and email_verified:
+        matches = _adoptable_matches(email)
         if len(matches) > 1:
             raise AmbiguousEmailLink(email)
         if len(matches) == 1:
@@ -102,28 +143,41 @@ def _link_or_create(issuer, sub, email):
     return user
 
 
-def resolve_user(issuer, sub, email):
+def user_after_integrity_error(issuer, sub, email, email_verified):
+    """Return the winner of a same-subject race, or raise ``LinkConflict``.
+
+    A one-to-one collision means another subject already owns the candidate.
+    Falling through to a different user would adopt the wrong account.
+    """
+    existing = (
+        ShelluiIdentity.objects
+        .select_related('user')
+        .filter(issuer=issuer, sub=sub)
+        .first()
+    )
+    if existing is None:
+        raise LinkConflict(issuer, sub)
+    if email_verified:
+        _sync_email(existing.user, email)
+    return existing.user
+
+
+def resolve_user(issuer, sub, email, email_verified=False):
     """Return the local user for this subject, creating the link if needed.
 
-    Raises ``AmbiguousEmailLink`` when several unlinked users share ``email``.
-    A concurrent first sign-in that loses the unique ``(issuer, sub)`` race
-    returns the user the winner linked.
+    ``email_verified`` must be the boolean ``True``. Any other value skips
+    adoption of an existing user. Raises ``AmbiguousEmailLink`` when several
+    adoptable users share ``email``. Raises ``LinkConflict`` when a concurrent
+    one-to-one insert loses. A concurrent first sign-in that loses the unique
+    ``(issuer, sub)`` race returns the user the winner linked.
     """
     sub_text = subject_to_text(sub)
     if not issuer or not sub_text:
         raise ValueError('issuer and sub are required')
     email_text = _normalize_email(email)
+    verified = email_verified is True
     try:
         with transaction.atomic():
-            return _link_or_create(issuer, sub_text, email_text)
+            return _link_or_create(issuer, sub_text, email_text, verified)
     except IntegrityError:
-        existing = (
-            ShelluiIdentity.objects
-            .select_related('user')
-            .filter(issuer=issuer, sub=sub_text)
-            .first()
-        )
-        if existing is None:
-            raise
-        _sync_email(existing.user, email_text)
-        return existing.user
+        return user_after_integrity_error(issuer, sub_text, email_text, verified)

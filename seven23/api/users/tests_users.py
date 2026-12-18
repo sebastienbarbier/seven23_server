@@ -1,6 +1,8 @@
 """Profile read, update and account deletion."""
 # pylint: disable=missing-function-docstring
 
+import time
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework import status
@@ -38,8 +40,11 @@ class ApiUsersTest(ShelluiApiTestMixin, TestCase):
         self.assertEqual(data['avatar'], 'NONE')
         self.assertIs(data['auto_sync'], True)
         self.assertIs(data['key_verified'], False)
-        self.assertIs(data['is_staff'], True)
-        self.assertIs(data['is_company_owner'], False)
+        self.assertIs(data['shellui_is_staff'], True)
+        self.assertIs(data['shellui_is_company_owner'], False)
+        self.assertNotIn('is_staff', data)
+        self.assertNotIn('is_company_owner', data)
+        self.assertFalse(self.user.is_staff)
         self.assertIs(data['has_vault'], False)
 
     def test_patch_profile_fields(self):
@@ -61,7 +66,8 @@ class ApiUsersTest(ShelluiApiTestMixin, TestCase):
         self.assertEqual(self.user.first_name, 'Grace')
         self.assertEqual(self.user.profile.avatar, 'NOMADLIST')
         self.assertIs(self.user.profile.auto_sync, False)
-        self.assertIs(self.user.profile.key_verified, True)
+        self.assertIs(self.user.profile.key_verified, False)
+        self.assertIs(response.json()['key_verified'], False)
         self.assertEqual(self.user.profile.social_networks, '[]')
 
     def test_patch_rejects_unknown_avatar(self):
@@ -97,6 +103,24 @@ class ApiUsersTest(ShelluiApiTestMixin, TestCase):
         self.assertFalse(Account.objects.filter(owner_id=user_id).exists())
         self.assertFalse(VaultKeySlot.objects.filter(user_id=user_id).exists())
         self.assertFalse(ShelluiIdentity.objects.filter(user_id=user_id).exists())
+
+    def test_delete_requires_a_recent_sign_in(self):
+        stale = self.keys.authorization(
+            sub='profile-user',
+            email='profile@seven23.test',
+            auth_time=int(time.time()) - 600,
+        )
+        response = self.client.delete('/api/v1/user/', **stale)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertTrue(User.objects.filter(id=self.user.id).exists())
+        missing = self.keys.authorization(
+            sub='profile-user',
+            email='profile@seven23.test',
+            drop=('auth_time',),
+        )
+        response = self.client.delete('/api/v1/user/delete', **missing)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertTrue(User.objects.filter(id=self.user.id).exists())
 
     def test_unauthenticated_profile_is_rejected(self):
         response = APIClient().get('/api/v1/user/')

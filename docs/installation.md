@@ -72,7 +72,7 @@ Default settings run a local sqlite database. You can change the database settin
 
 ## Create super user
 
-Django provide a command to create a super user. This user will have access to the admin interface.
+Django provides a command to create a super user. This user will have access to the admin interface. The homepage does not create one.
 
 ```shell
 uv run python manage.py createsuperuser
@@ -83,7 +83,7 @@ uv run python manage.py createsuperuser
 Run the server in development mode. This will also run hot reload of the code.
 
 ```shell
-uv run python manage.py runserver 0.0.0.0:8000
+ALLOWED_HOSTS=localhost,127.0.0.1 DEBUG=true uv run python manage.py runserver 127.0.0.1:8000
 ```
 
 You should be able to access the homepage at [http://localhost:8000](http://localhost:8000).

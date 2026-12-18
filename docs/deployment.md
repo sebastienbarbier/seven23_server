@@ -54,26 +54,26 @@ SHELLUI_ADMIN_URL       = https://admin.shellui.com
 
 ## Backend stack
 
-Two Compose files run Postgres, Redis, Shellui Identity (`shellui/identity-service:0.19.1`), and Seven23. They do not start a frontend. Postgres creates the `seven23` database itself and `docker/postgres-init/01-identity-database.sql` creates the `identity` database.
+Two Compose files run Postgres, Redis, Shellui Identity (`shellui/identity-service:0.19.1`), and Seven23. They do not start a frontend. Postgres creates the `seven23` database itself. `docker/postgres-init/01-identity-database.sh` creates the `identity` database and two login roles: `seven23_app` connects only to `seven23`, and `identity_app` connects only to `identity`. The `POSTGRES_USER` superuser is not used in either application URL. Redis requires a password and is not published on the host.
 
-`SHELLUI_ISSUER` is the public URL written into access tokens (`iss`). Seven23 downloads keys from `SHELLUI_JWKS_URL`, which inside Compose is `http://identity:8000/.well-known/jwks.json`. Those two URLs are different on purpose: browsers use the public issuer, and the Seven23 container uses the Docker network for JWKS.
+`SHELLUI_ISSUER` is the public URL written into access tokens (`iss`). Seven23 downloads keys from `SHELLUI_JWKS_URL`, which inside Compose is `http://identity:8000/.well-known/jwks.json`. Those two URLs are different on purpose: browsers use the public issuer, and the Seven23 container uses the Docker network for JWKS. That download does not follow redirects.
 
-Leave `SHELLUI_COMPANY_ID` empty to accept every access token from that issuer (single-tenant). Set it when several companies share one Identity server. An empty value is not the hosted default: a Seven23 process with the variable unset still expects company `8`.
+A missing or blank `SHELLUI_COMPANY_ID` means company `8`. The production entrypoint drops a blank value so Compose cannot turn the filter off by accident. Set `SHELLUI_COMPANY_ID=none` only for a single-tenant private issuer. `none` refuses to start when `SHELLUI_ISSUER` is a public `*.shellui.com` host, including `https://id.eu.shellui.com`. Hosted EU uses `8`.
 
 ### Dev mode
 
-No `.env` file. Seven23 runs `runserver` with this repository bind-mounted, `DEBUG=True`, migrations and currency fixtures on startup, and browser origins `http://localhost:3000` and `http://127.0.0.1:3000`. Identity runs with `DEBUG=true`, open CORS, and the console email backend (magic-link messages show in the Identity logs). On first start it writes an RS256 private key into the `identity-dev-keys` volume. That key is not in git. Seven23 only verifies RS256, so Identity must not fall back to HS256.
+No `.env` file. Published ports bind `127.0.0.1` only. Do not point this file at a public interface. Seven23 runs `runserver` with this repository bind-mounted, `DEBUG=True`, migrations and currency fixtures on startup, and browser origins `http://localhost:3000` and `http://127.0.0.1:3000`. Identity runs with `DEBUG=true`, open CORS, and the console email backend (magic-link messages show in the Identity logs). On first start it writes an RS256 private key into the `identity-dev-keys` volume. That key is not in git. Seven23 only verifies RS256, so Identity must not fall back to HS256. `SHELLUI_COMPANY_ID` is `none` because this Identity is single-tenant.
 
 ```shell
 docker compose -f docker-compose.dev.yml up --build
 ```
 
-- Identity: http://localhost:8010
-- Seven23: http://localhost:8000
+- Identity: http://127.0.0.1:8010
+- Seven23: http://127.0.0.1:8000
 
-Open `http://localhost:8010/` on an empty database to create the first Identity superuser. `GET http://localhost:8000/api/init` should show `shellui.identity_url` of `http://localhost:8010`, `shellui.company_id` of `null`, and `shellui.admin_url` of `http://localhost:8010/admin/`.
+Open `http://127.0.0.1:8010/` on an empty database to create the first Identity superuser. `GET http://127.0.0.1:8000/api/init` should show `shellui.identity_url` of `http://localhost:8010`, `shellui.company_id` of `null`, and `shellui.admin_url` of `http://localhost:8010/admin/`.
 
-The dev Postgres password is `seven23`. It is only for this local stack.
+The dev Postgres superuser password is `seven23`. The application roles use `seven23-app` and `identity-app`. Redis uses `seven23`. Those values are only for this local stack. The Seven23 operator is still `python manage.py createsuperuser`. The homepage does not create one.
 
 ### Production mode
 
@@ -94,7 +94,9 @@ docker run --rm shellui/identity-service:0.19.1 \
 
 `generate_env` prints an `https://` issuer for that host. The example `.env` uses `http://localhost:8010` so a local trial matches the published port. Set `SHELLUI_ISSUER` to the same string Identity puts in `iss`.
 
-For a local HTTP trial, set `IDENTITY_SECURE_SSL_REDIRECT`, `IDENTITY_SESSION_COOKIE_SECURE`, and `IDENTITY_CSRF_COOKIE_SECURE` to `false`. Behind HTTPS, leave them `true` and set `IDENTITY_ALLOWED_HOSTS`, `IDENTITY_CSRF_TRUSTED_ORIGINS`, `IDENTITY_CORS_ALLOWED_ORIGINS`, `SEVEN23_ALLOWED_HOSTS`, `SEVEN23_CSRF_TRUSTED_ORIGINS`, and `SEVEN23_CORS_ALLOWED_ORIGINS` to your public host. Put SMTP in `IDENTITY_EMAIL_*` (magic links) and `EMAIL_*` (Seven23 mail). Empty `EMAIL_HOST` keeps Seven23 mail in the container logs. Empty `IDENTITY_EMAIL_HOST` means Identity has nowhere to send mail.
+Published ports bind `127.0.0.1`. Set `SEVEN23_BIND` or `IDENTITY_BIND` to `0.0.0.0` only when a proxy you control should reach them on another interface, or when you mean the port to be public.
+
+For a local HTTP trial, set `IDENTITY_SECURE_SSL_REDIRECT`, `IDENTITY_SESSION_COOKIE_SECURE`, `IDENTITY_CSRF_COOKIE_SECURE`, `SEVEN23_SECURE_SSL_REDIRECT`, `SEVEN23_SESSION_COOKIE_SECURE`, and `SEVEN23_CSRF_COOKIE_SECURE` to `false`, and set `SEVEN23_HSTS_SECONDS` to `0`. Behind HTTPS, leave them at their defaults and set `IDENTITY_ALLOWED_HOSTS`, `IDENTITY_CSRF_TRUSTED_ORIGINS`, `IDENTITY_CORS_ALLOWED_ORIGINS`, `SEVEN23_ALLOWED_HOSTS`, `SEVEN23_CSRF_TRUSTED_ORIGINS`, and `SEVEN23_CORS_ALLOWED_ORIGINS` to your public host. Put SMTP in `IDENTITY_EMAIL_*` (magic links) and `EMAIL_*` (Seven23 mail). Empty `EMAIL_HOST` discards Seven23 mail. It is not written to the container logs. Empty `IDENTITY_EMAIL_HOST` means Identity has nowhere to send mail. Set `SEVEN23_DB_PASSWORD`, `IDENTITY_DB_PASSWORD`, and `REDIS_PASSWORD` as well as `POSTGRES_PASSWORD`. The database and Redis passwords must be URL-safe.
 
 ```shell
 docker compose up --build -d

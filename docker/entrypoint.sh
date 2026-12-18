@@ -13,6 +13,13 @@ if [ -z "$SECRET_KEY" ]; then
   echo "Temporary one created. This will be lost on restart and deprecate all open session forcing user to reload."
 fi
 
+# Compose interpolates an omitted SHELLUI_COMPANY_ID as an empty string, which
+# would turn the company filter off. Drop a blank value so settings.py keeps
+# the hosted default of 8. Single-tenant stacks set SHELLUI_COMPANY_ID=none.
+if [ -z "${SHELLUI_COMPANY_ID:-}" ]; then
+  unset SHELLUI_COMPANY_ID
+fi
+
 export COMPRESS_OFFLINE=True
 
 python manage.py compilescss

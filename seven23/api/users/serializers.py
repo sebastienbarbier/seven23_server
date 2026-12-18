@@ -9,8 +9,10 @@ from seven23.models.vault.models import VaultKeySlot
 def metadata_flag(request, name):
     """Read a boolean from the access token ``user_metadata`` claim.
 
-    Only a JSON boolean ``true`` counts. Django's ``User.is_staff`` is not
-    used here: staff and company owner come from Shellui Identity.
+    Only a JSON boolean ``true`` counts. These values are display hints from
+    Identity. They are not Django's ``User.is_staff`` and they do not grant
+    access to any Seven23 route. Identity may let a person edit their own
+    metadata, so a client must not treat the flags as an authorization decision.
     """
     auth = request.auth if isinstance(getattr(request, 'auth', None), dict) else {}
     metadata = auth.get('user_metadata')
@@ -20,17 +22,26 @@ def metadata_flag(request, name):
 
 
 class UserProfileSerializer(serializers.Serializer):
-    """Flat user profile returned by ``/api/v1/user/``."""
+    """Flat user profile returned by ``/api/v1/user/``.
+
+    ``key_verified`` is server-owned. Clients can read it and cannot set it.
+    ``shellui_is_staff`` and ``shellui_is_company_owner`` repeat Identity
+    ``user_metadata`` under names that are not Django's staff flag.
+    """
 
     id = serializers.IntegerField(read_only=True)
     email = serializers.EmailField(read_only=True)
     first_name = serializers.CharField(allow_blank=True, required=False, max_length=150)
     avatar = serializers.ChoiceField(choices=Profile.AVATAR_OPTIONS, required=False)
     auto_sync = serializers.BooleanField(required=False)
-    key_verified = serializers.BooleanField(required=False)
-    social_networks = serializers.CharField(allow_blank=True, required=False)
-    is_company_owner = serializers.BooleanField(read_only=True)
-    is_staff = serializers.BooleanField(read_only=True)
+    key_verified = serializers.BooleanField(read_only=True)
+    social_networks = serializers.CharField(
+        allow_blank=True,
+        required=False,
+        max_length=4000,
+    )
+    shellui_is_company_owner = serializers.BooleanField(read_only=True)
+    shellui_is_staff = serializers.BooleanField(read_only=True)
     has_vault = serializers.BooleanField(read_only=True)
 
     def to_representation(self, instance):
@@ -44,8 +55,8 @@ class UserProfileSerializer(serializers.Serializer):
             'auto_sync': profile.auto_sync,
             'key_verified': profile.key_verified,
             'social_networks': profile.social_networks or '',
-            'is_company_owner': metadata_flag(request, 'is_company_owner'),
-            'is_staff': metadata_flag(request, 'is_staff'),
+            'shellui_is_company_owner': metadata_flag(request, 'is_company_owner'),
+            'shellui_is_staff': metadata_flag(request, 'is_staff'),
             'has_vault': VaultKeySlot.objects.filter(user=instance).exists(),
         }
 
@@ -58,7 +69,7 @@ class UserProfileSerializer(serializers.Serializer):
             instance.first_name = validated_data['first_name']
             instance.save(update_fields=['first_name'])
         profile_fields = []
-        for field in ('avatar', 'auto_sync', 'key_verified', 'social_networks'):
+        for field in ('avatar', 'auto_sync', 'social_networks'):
             if field in validated_data:
                 setattr(profile, field, validated_data[field])
                 profile_fields.append(field)

@@ -1,5 +1,7 @@
 """Shared fixtures for API contract tests."""
 
+import time
+
 from django.contrib.auth.models import User
 from django.test import TransactionTestCase
 from rest_framework import status
@@ -67,7 +69,10 @@ class ApiContractTestCase(TransactionTestCase):
             account=self.account,
             blob='{"from":"USD","to":"EUR"}',
         )
-        self.client.force_authenticate(user=self.user)
+        self.client.force_authenticate(
+            user=self.user,
+            token={'auth_time': int(time.time())},
+        )
 
     def assertShape(self, data, schema, path='$'):
         assert_json_shape(data, schema, path=path)

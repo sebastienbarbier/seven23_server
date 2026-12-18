@@ -2,17 +2,23 @@
 
 Verifies ``Authorization: Bearer <jwt>`` with the Identity JWKS (RS256).
 Checks ``iss``, ``aud``, ``exp``, ``iat``, ``jti``, ``token_type == "access"``,
-and ``company_id`` when ``SHELLUI_COMPANY_ID`` is set. The first accepted
-token for an ``(issuer, sub)`` pair links or creates the local user.
+a maximum ``exp - iat``, and ``company_id`` when ``SHELLUI_COMPANY_ID`` is set.
+The first accepted token for an ``(issuer, sub)`` pair links or creates the
+local user. Email adoption requires ``email_verified`` to be true.
 """
 
 import jwt
 from django.conf import settings
+from django.core.cache import cache
 from rest_framework.authentication import BaseAuthentication
-from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.exceptions import AuthenticationFailed, Throttled
 
 from seven23.auth.jwks import JwksError, UnknownSigningKey, get_jwks_cache
-from seven23.models.identity.linking import AmbiguousEmailLink, resolve_user
+from seven23.models.identity.linking import (
+    AmbiguousEmailLink,
+    LinkConflict,
+    resolve_user,
+)
 from seven23.shellui_config import company_ids_match
 
 
@@ -35,6 +41,56 @@ def _claim_text(value):
     if isinstance(value, str):
         return value.strip()
     return ''
+
+
+def _client_ip(request):
+    """Direct peer address. Forwarded headers are not trusted here."""
+    return request.META.get('REMOTE_ADDR') or 'unknown'
+
+
+def _failure_key(request):
+    return f'seven23-auth-fail:{_client_ip(request)}'
+
+
+def _is_bearer_attempt(request):
+    header = request.META.get('HTTP_AUTHORIZATION', '')
+    return header.lower().startswith('bearer')
+
+
+def auth_failures_blocked(request):
+    """True when this IP has too many recent authentication failures."""
+    count = cache.get(_failure_key(request), 0)
+    return count >= settings.SHELLUI_AUTH_FAILURE_LIMIT
+
+
+def record_auth_failure(request):
+    """Count one failed bearer authentication for this IP."""
+    key = _failure_key(request)
+    window = settings.SHELLUI_AUTH_FAILURE_WINDOW
+    if cache.add(key, 1, timeout=window):
+        return
+    try:
+        cache.incr(key)
+    except ValueError:
+        cache.set(key, 1, timeout=window)
+
+
+def _reject_long_lived_token(claims):
+    """Reject an access token whose lifetime is longer than Identity's cap.
+
+    Shellui access tokens default to five minutes. App tokens are capped at
+    fifteen. A longer ``exp - iat`` is not an access token this server accepts.
+    There is no denylist here: Identity must keep tokens short, and destructive
+    routes also require a recent ``auth_time``.
+    """
+    exp = claims.get('exp')
+    iat = claims.get('iat')
+    if isinstance(exp, bool) or isinstance(iat, bool):
+        raise AuthenticationFailed('Invalid token.')
+    if not isinstance(exp, (int, float)) or not isinstance(iat, (int, float)):
+        raise AuthenticationFailed('Invalid token.')
+    if exp <= iat or (exp - iat) > settings.SHELLUI_MAX_ACCESS_TOKEN_LIFETIME:
+        raise AuthenticationFailed('Token lifetime is too long.')
 
 
 def _jwt_failure(exc):
@@ -90,6 +146,7 @@ def _verify_token(token):
         raise AuthenticationFailed('Invalid token type.')
     if not _claim_text(claims.get('jti')):
         raise AuthenticationFailed('Invalid token.')
+    _reject_long_lived_token(claims)
     if not company_ids_match(settings.SHELLUI_COMPANY_ID, claims.get('company_id')):
         raise AuthenticationFailed('Invalid company.')
     return claims
@@ -113,7 +170,7 @@ class ShelluiAuthentication(BaseAuthentication):
 
         try:
             result = self._authenticate_token(request)
-        except AuthenticationFailed as exc:
+        except (AuthenticationFailed, Throttled) as exc:
             django_request.shellui_auth_error = exc
             raise
         if result is not None:
@@ -121,22 +178,43 @@ class ShelluiAuthentication(BaseAuthentication):
         return result
 
     def _authenticate_token(self, request):
-        token = _bearer_token(request)
+        if _is_bearer_attempt(request) and auth_failures_blocked(request):
+            raise Throttled(detail='Too many authentication attempts.')
+
+        try:
+            token = _bearer_token(request)
+        except AuthenticationFailed:
+            record_auth_failure(request)
+            raise
         if token is None:
             return None
 
-        claims = _verify_token(token)
-        issuer = _claim_text(claims.get('iss')) or settings.SHELLUI_ISSUER
         try:
-            user = resolve_user(issuer, claims.get('sub'), claims.get('email'))
+            claims = _verify_token(token)
+            issuer = _claim_text(claims.get('iss')) or settings.SHELLUI_ISSUER
+            user = resolve_user(
+                issuer,
+                claims.get('sub'),
+                claims.get('email'),
+                email_verified=claims.get('email_verified') is True,
+            )
         except AmbiguousEmailLink as exc:
+            record_auth_failure(request)
             raise AuthenticationFailed(
                 'Multiple unlinked accounts share this email address.'
             ) from exc
+        except LinkConflict as exc:
+            record_auth_failure(request)
+            raise AuthenticationFailed('Unable to link this account.') from exc
         except ValueError as exc:
+            record_auth_failure(request)
             raise AuthenticationFailed('Invalid token.') from exc
+        except AuthenticationFailed:
+            record_auth_failure(request)
+            raise
 
         if not user.is_active:
+            record_auth_failure(request)
             raise AuthenticationFailed('User is inactive.')
         return (user, claims)
 
@@ -153,7 +231,7 @@ def optional_user(request):
     """Best-effort user for middleware. Failures behave as anonymous."""
     try:
         authenticated = authenticate_request(request)
-    except AuthenticationFailed:
+    except (AuthenticationFailed, Throttled):
         return None
     if authenticated is None:
         return None

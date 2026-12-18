@@ -44,8 +44,8 @@ USER_V2 = {
     'auto_sync': bool,
     'key_verified': bool,
     'social_networks': str,
-    'is_company_owner': bool,
-    'is_staff': bool,
+    'shellui_is_company_owner': bool,
+    'shellui_is_staff': bool,
     'has_vault': bool,
 }
 

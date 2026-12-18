@@ -13,10 +13,12 @@ import os
 import tomllib
 import dj_database_url
 
+from django.core.exceptions import ImproperlyConfigured
 from django.core.management.utils import get_random_secret_key
 
 from seven23.logs import print_settings_report
-from seven23.shellui_config import normalize_company_id
+from seven23.sentry_scrub import sentry_before_send
+from seven23.shellui_config import CompanyFilterError, resolve_company_filter
 
 # Errors is an array of variable name as string
 # to display report at the end of settings
@@ -28,8 +30,10 @@ if os.environ.get('SENTRY_DSN'):
 
     sentry_sdk.init(
         dsn=os.environ.get('SENTRY_DSN'),
-        environment= os.getenv('SENTRY_ENVIRONMENT', 'undefined'),
-        integrations=[DjangoIntegration()]
+        environment=os.getenv('SENTRY_ENVIRONMENT', 'undefined'),
+        integrations=[DjangoIntegration()],
+        send_default_pii=False,
+        before_send=sentry_before_send,
     )
 
 BASE_DIR = os.path.dirname(os.path.dirname(__file__))
@@ -40,14 +44,32 @@ with open(os.path.join(BASE_DIR, 'pyproject.toml'), 'rb') as pyproject:
 API_VERSION = [2, 0, 0]
 
 # Shellui Identity. Hosted EU is the default. Self-hosted servers override these.
-# An empty SHELLUI_COMPANY_ID disables the company_id check (single-tenant Identity).
+# A missing or blank SHELLUI_COMPANY_ID stays on company 8. Set the value to
+# "none" to disable the filter for a single-tenant private issuer. A public
+# Shellui issuer (*.shellui.com) refuses to start with the filter disabled.
 SHELLUI_ISSUER = os.environ.get('SHELLUI_ISSUER', 'https://id.eu.shellui.com')
 SHELLUI_AUDIENCE = os.environ.get('SHELLUI_AUDIENCE', 'shellui')
 SHELLUI_JWKS_URL = os.environ.get('SHELLUI_JWKS_URL') or (
     SHELLUI_ISSUER.rstrip('/') + '/.well-known/jwks.json'
 )
 SHELLUI_ADMIN_URL = os.environ.get('SHELLUI_ADMIN_URL') or 'https://admin.shellui.com'
-SHELLUI_COMPANY_ID = normalize_company_id(os.environ.get('SHELLUI_COMPANY_ID', '8'))
+try:
+    SHELLUI_COMPANY_ID = resolve_company_filter(
+        'SHELLUI_COMPANY_ID' in os.environ,
+        os.environ.get('SHELLUI_COMPANY_ID'),
+        SHELLUI_ISSUER,
+    )
+except CompanyFilterError as exc:
+    raise ImproperlyConfigured(str(exc)) from exc
+
+# Identity access tokens default to 5 minutes. App tokens are capped at 15.
+# Anything longer is rejected. Destructive routes also require auth_time
+# inside SHELLUI_STEP_UP_MAX_AGE (Identity's own account-deletion window).
+SHELLUI_MAX_ACCESS_TOKEN_LIFETIME = int(os.environ.get('SHELLUI_MAX_ACCESS_TOKEN_LIFETIME', '900'))
+SHELLUI_STEP_UP_MAX_AGE = int(os.environ.get('SHELLUI_STEP_UP_MAX_AGE', '300'))
+SHELLUI_CLOCK_SKEW_SECONDS = int(os.environ.get('SHELLUI_CLOCK_SKEW_SECONDS', '30'))
+SHELLUI_AUTH_FAILURE_LIMIT = int(os.environ.get('SHELLUI_AUTH_FAILURE_LIMIT', '60'))
+SHELLUI_AUTH_FAILURE_WINDOW = int(os.environ.get('SHELLUI_AUTH_FAILURE_WINDOW', '60'))
 
 PROJECT_PATH = os.path.realpath(os.path.dirname(__file__))
 
@@ -62,6 +84,41 @@ if not SECRET_KEY:
 DEBUG = os.environ.get('DEBUG', 'false').lower() in ('true', '1')
 MAINTENANCE = os.environ.get('MAINTENANCE', 'false').lower() in ('true', '1')
 
+
+def _env_bool(name, default):
+    """Read a boolean environment variable, or return ``default`` when unset."""
+    raw = os.environ.get(name)
+    if raw is None or raw.strip() == '':
+        return default
+    return raw.lower() in ('true', '1', 'yes')
+
+
+# Cookies and HSTS follow DEBUG unless the environment sets them. SSL redirect
+# stays off unless requested: a health check on plain HTTP inside the container
+# would otherwise follow a redirect to a TLS port that is not listening.
+# /api/health is exempt so the container probe still works when redirect is on.
+SESSION_COOKIE_SECURE = _env_bool('SESSION_COOKIE_SECURE', not DEBUG)
+CSRF_COOKIE_SECURE = _env_bool('CSRF_COOKIE_SECURE', not DEBUG)
+SESSION_COOKIE_HTTPONLY = True
+CSRF_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_SAMESITE = 'Lax'
+SECURE_SSL_REDIRECT = _env_bool('SECURE_SSL_REDIRECT', False)
+SECURE_HSTS_SECONDS = int(os.environ.get('SECURE_HSTS_SECONDS', '0' if DEBUG else '31536000'))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+SECURE_HSTS_PRELOAD = False
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = 'same-origin'
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+SECURE_REDIRECT_EXEMPT = [r'^api/health$']
+
+AUTH_PASSWORD_VALIDATORS = [
+    {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
+]
+
 # Kept on /api/init for older clients. Sign-in is Shellui Identity, so this
 # flag no longer opens a local registration route.
 ALLOW_ACCOUNT_CREATION = \
@@ -75,9 +132,10 @@ def _csv_env(name):
     """Split a comma-separated environment variable into a list of values."""
     return [part.strip() for part in os.environ.get(name, '').split(',') if part.strip()]
 
-# Unset means any host, which matches older installs. Compose sets a real list.
+# Unset refuses every host. Set ALLOWED_HOSTS before serving traffic.
+# Django's runserver still allows localhost while DEBUG is true.
 _allowed_hosts = _csv_env('ALLOWED_HOSTS')
-ALLOWED_HOSTS = _allowed_hosts or ['*']
+ALLOWED_HOSTS = _allowed_hosts
 
 DEFAULT_AUTO_FIELD = 'django.db.models.AutoField'
 
@@ -209,11 +267,13 @@ INSTALLED_APPS = (
     'seven23.models.vault',
 )
 
-MIDDLEWARE = MIDDLEWARE + (
+MIDDLEWARE = (
+    'django.middleware.security.SecurityMiddleware',
+) + MIDDLEWARE + (
     'corsheaders.middleware.CorsMiddleware',
-    'django.middleware.common.CommonMiddleware',
-    #'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
+    'django.middleware.common.CommonMiddleware',
+    'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
@@ -232,6 +292,17 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'seven23.auth.authentication.ShelluiAuthentication',
     ),
+    'DEFAULT_THROTTLE_CLASSES': (
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle',
+    ),
+    'DEFAULT_THROTTLE_RATES': {
+        # Ordinary sync stays generous. Destructive routes use tighter scopes.
+        'anon': '600/minute',
+        'user': '2000/minute',
+        'vault_write': '30/minute',
+        'account_delete': '5/hour',
+    },
     'DEFAULT_FILTER_BACKENDS': ('django_filters.rest_framework.DjangoFilterBackend',),
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 }
@@ -273,14 +344,10 @@ ROOT_URLCONF = 'seven23.urls'
 
 WSGI_APPLICATION = 'seven23.wsgi.application'
 
-# Unset keeps every browser origin, which matches older installs.
-# CORS_ALLOWED_ORIGINS (comma-separated) switches to that explicit list.
+# Unset allows no browser origin. CORS_ALLOWED_ORIGINS is a comma-separated list.
 _cors_origins = _csv_env('CORS_ALLOWED_ORIGINS')
-if _cors_origins:
-    CORS_ALLOW_ALL_ORIGINS = False
-    CORS_ALLOWED_ORIGINS = _cors_origins
-else:
-    CORS_ALLOW_ALL_ORIGINS = True
+CORS_ALLOW_ALL_ORIGINS = False
+CORS_ALLOWED_ORIGINS = _cors_origins
 
 CONTACT_EMAIL = os.environ.get('CONTACT_EMAIL')
 DEFAULT_FROM_EMAIL = CONTACT_EMAIL
@@ -291,11 +358,17 @@ EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER')
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD')
 EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS')
 
-if os.environ.get('EMAIL_BACKEND_CONSOLE', 'false').lower() == 'true' or\
-    os.environ.get('EMAIL_BACKEND_CONSOLE', '0') == '1' or\
-    not EMAIL_HOST:
+# Console mail writes the new-user message (username and email) into container
+# logs. That is acceptable only while DEBUG is on. Production without SMTP
+# discards the message instead of logging it. Set EMAIL_HOST to deliver it.
+if EMAIL_HOST:
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+elif DEBUG:
     EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
     errors.append('EMAIL_BACKEND')
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.dummy.EmailBackend'
+    errors.append('EMAIL_DISCARD')
 
 # Internationalization
 # https://docs.djangoproject.com/en/1.6/topics/i18n/

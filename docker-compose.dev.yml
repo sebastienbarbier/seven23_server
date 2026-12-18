@@ -2,11 +2,17 @@
 #
 #   docker compose -f docker-compose.dev.yml up --build
 #
-# Identity: http://localhost:8010
-# Seven23:  http://localhost:8000  (Django runserver, this repo bind-mounted)
+# Identity: http://127.0.0.1:8010
+# Seven23:  http://127.0.0.1:8000  (Django runserver, this repo bind-mounted)
+#
+# Local only. Published ports bind 127.0.0.1. Do not reuse this file on a
+# machine with a public interface. DEBUG is on, secrets below are not production
+# secrets, and they are fine only because nothing outside this computer can
+# open the ports.
 #
 # Postgres, Redis, and the Identity signing key live in Compose volumes.
 # The RSA key is generated on first start and is not committed.
+# SHELLUI_COMPANY_ID=none turns the company filter off for this single Identity.
 
 services:
   postgres:
@@ -15,6 +21,9 @@ services:
       POSTGRES_USER: seven23
       POSTGRES_PASSWORD: seven23
       POSTGRES_DB: seven23
+      # Local only. Not a production secret. The two app roles cannot see each other's database.
+      SEVEN23_DB_PASSWORD: seven23-app
+      IDENTITY_DB_PASSWORD: identity-app
     volumes:
       - postgres-dev-data:/var/lib/postgresql/data
       - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
@@ -26,8 +35,11 @@ services:
 
   redis:
     image: redis:8-alpine
+    command: ["redis-server", "--requirepass", "seven23"]
+    environment:
+      REDIS_PASSWORD: seven23
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$REDIS_PASSWORD\" redis-cli ping | grep PONG"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -40,7 +52,7 @@ services:
       redis:
         condition: service_healthy
     ports:
-      - "8010:8000"
+      - "127.0.0.1:8010:8000"
     entrypoint: ["/bin/bash", "/identity-dev-entrypoint.sh"]
     volumes:
       - identity-dev-keys:/keys
@@ -51,10 +63,10 @@ services:
       DEBUG: "true"
       JWT_ISSUER: http://localhost:8010
       JWT_AUDIENCE: shellui
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: redis://:seven23@redis:6379/0
       ALLOWED_HOSTS: localhost,127.0.0.1,identity
       CSRF_TRUSTED_ORIGINS: http://localhost:8010,http://localhost:3000,http://127.0.0.1:3000
-      POSTGRES_DATABASE_URL: postgresql://seven23:seven23@postgres:5432/identity
+      POSTGRES_DATABASE_URL: postgresql://identity_app:identity-app@postgres:5432/identity
       CORS_ALLOW_ALL_ORIGINS: "true"
       EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend
       SECURE_SSL_REDIRECT: "false"
@@ -73,14 +85,14 @@ services:
       identity:
         condition: service_healthy
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     entrypoint: ["/bin/sh", "/app/docker/entrypoint.dev.sh"]
     volumes:
       - .:/app
     environment:
       DEBUG: "True"
       SECRET_KEY: dev-only-seven23-secret-not-for-production-use-000000
-      DATABASE_URL: postgresql://seven23:seven23@postgres:5432/seven23
+      DATABASE_URL: postgresql://seven23_app:seven23-app@postgres:5432/seven23
       CONTACT_EMAIL: dev@localhost
       ALLOWED_HOSTS: "*"
       CSRF_TRUSTED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000,http://localhost:8000
@@ -88,7 +100,7 @@ services:
       SHELLUI_ISSUER: http://localhost:8010
       SHELLUI_JWKS_URL: http://identity:8000/.well-known/jwks.json
       SHELLUI_AUDIENCE: shellui
-      SHELLUI_COMPANY_ID: ""
+      SHELLUI_COMPANY_ID: "none"
       SHELLUI_ADMIN_URL: http://localhost:8010/admin/
       PYTHONDONTWRITEBYTECODE: "1"
     healthcheck:

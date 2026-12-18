@@ -1,7 +1,10 @@
 # Older nginx example. Sign-in is Shellui Identity as of 2.0.0.
 # Use the repository root docker-compose.yml to run Seven23, Postgres and Identity together.
-
-version: '3.1'
+#
+# This file does not embed a database password or a Django secret.
+# Create an env file (or export the variables) before `docker compose up`:
+#   POSTGRES_PASSWORD, SECRET_KEY
+# Passwords must be URL-safe (letters, digits, and hyphen).
 
 services:
 
@@ -11,9 +14,9 @@ services:
     expose:
       - "5432"
     environment:
-      - POSTGRES_USER=seven23
-      - POSTGRES_PASSWORD=password
-      - POSTGRES_DB=seven23
+      POSTGRES_USER: seven23
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: seven23
 
   seven23:
     image: sebastienbarbier/seven23:latest
@@ -22,12 +25,16 @@ services:
     expose:
      - "8000"
     environment:
-      - DATABASE_URL=postgresql://seven23:password@postgres:5432/seven23
-      - ALLOW_ACCOUNT_CREATION=True
-      - EMAIL_PORT=${EMAIL_PORT-25}
-      - SECRET_KEY=${SECRET_KEY-!!please-set-your-own-secret!!}
-      - CONTACT_EMAIL=${CONTACT_EMAIL-admin@seven23.com}
-      - EMAIL_HOST=${EMAIL_HOST-smtp.example.com}
+      DATABASE_URL: postgresql://seven23:${POSTGRES_PASSWORD}@postgres:5432/seven23
+      ALLOW_ACCOUNT_CREATION: "false"
+      EMAIL_PORT: ${EMAIL_PORT:-25}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-admin@seven23.com}
+      EMAIL_HOST: ${EMAIL_HOST:-}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      CSRF_COOKIE_SECURE: ${CSRF_COOKIE_SECURE:-true}
+      SECURE_SSL_REDIRECT: ${SECURE_SSL_REDIRECT:-false}
 
   nginx:
     restart: always
@@ -37,8 +44,7 @@ services:
     depends_on:
      - seven23
     ports:
-      - "8000:8000"
-    command: [nginx-debug, '-g', 'daemon off;']
+      - "127.0.0.1:8000:8000"
 
 volumes:
   static-content:

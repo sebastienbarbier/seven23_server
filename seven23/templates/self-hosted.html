@@ -8,14 +8,7 @@
     </header>
 
     <main>
-        {% if form.is_valid or not is_superuser_created %}
-
-            {% if form.is_valid %}
-            <div class="wrapper">
-                <h2>🎉 Congratulations !</h2>
-                <p>Your instance is now fully configured and ready to use. You can access the administration panel to create users and manage your instance. You're all set to connect directly through the app and start exploring its features. Thanks for choosing our platform! 💪</p>
-            </div>
-            {% endif %}
+        {% if not is_superuser_created %}
 
             <ul class="checklist">
                 <li class="{% if is_database_ready %}success{% else %}error{% endif %}">
@@ -28,22 +21,10 @@
                 </li>
                 <li class="{% if is_superuser_created == True %}success{% elif is_superuser_created == False %}error{% else %}disabled{% endif %}">
                     <h2>Create superuser</h2>
-                    <p>To manage your instance and access the administration section, you'll need to create a super user account with appropriate permissions.</p>
-                    <form method="post">
-                        {% csrf_token %}
-                        {{ form.as_p }}
-                        <input type="submit" value="Create" />
-                    </form>
+                    <p>Operators are created from the shell, not from this page. Run <code>python manage.py createsuperuser</code> on the server, then sign in at <a href="/admin/">/admin/</a>.</p>
                 </li>
 
             </ul>
-
-            {% if form.is_valid %}
-            <div class="wrapper links">
-                <a href="/admin/">Administration</a>
-                <a href="https://app.seven23.io/">Go to the app</a>
-            </div>
-            {% endif %}
 
         {% else %}
             <div class="wrapper links">
@@ -54,7 +35,12 @@
     </main>
 
     <footer>
-        <p><a href="{% url 'schema-redoc' %}">Redoc</a> - <a href="{% url 'schema-swagger-ui' %}"">Swagger</a> - {{ settings.VERSION.0 }}.{{ settings.VERSION.1 }}.{{ settings.VERSION.2 }} </p>
+        <p>
+            {% if user.is_staff or settings.DEBUG %}
+            <a href="{% url 'schema-redoc' %}">Redoc</a> - <a href="{% url 'schema-swagger-ui' %}">Swagger</a> -
+            {% endif %}
+            {{ settings.VERSION }}
+        </p>
     </footer>
 </div>
 {% endblock %}
