@@ -1,12 +1,18 @@
-# Seven23 with Postgres and a self-hosted Shellui Identity.
+# Production / self-hosted backend stack.
 #
 #   cp .env.example .env
-#   # fill IDENTITY_SECRET_KEY, JWT_PRIVATE_KEY, SEVEN23_SECRET_KEY, POSTGRES_PASSWORD
-#   docker compose up --build
+#   # set POSTGRES_PASSWORD, IDENTITY_SECRET_KEY, JWT_PRIVATE_KEY, SEVEN23_SECRET_KEY
+#   docker compose up --build -d
 #
-# Identity API: http://localhost:8010
-# Seven23 API:  http://localhost:8000
-# The official Identity image is shellui/identity-service on Docker Hub.
+# Identity: http://localhost:8010  (or your public HTTPS host)
+# Seven23:  http://localhost:8000
+#
+# Seven23 uses the image entrypoint: migrate, collectstatic, gunicorn.
+# There is no source bind-mount. Identity CORS is an explicit origin list
+# (CORS_ALLOW_ALL_ORIGINS is false). DEBUG is false on both apps.
+#
+# Local HTTP only: set IDENTITY_SECURE_SSL_REDIRECT=false (and the cookie
+# flags) in .env. A public HTTPS host should leave those at true.
 
 services:
   postgres:
@@ -21,13 +27,18 @@ services:
       - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U seven23 -d seven23"]
-      interval: 5s
+      interval: 10s
       timeout: 5s
-      retries: 20
+      retries: 10
 
   redis:
     image: redis:8-alpine
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
 
   identity:
     image: shellui/identity-service:0.19.1
@@ -36,7 +47,7 @@ services:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
     ports:
       - "${IDENTITY_PORT:-8010}:8000"
     environment:
@@ -47,10 +58,25 @@ services:
       JWT_AUDIENCE: ${SHELLUI_AUDIENCE:-shellui}
       REDIS_URL: redis://redis:6379/0
       ALLOWED_HOSTS: ${IDENTITY_ALLOWED_HOSTS:-localhost,127.0.0.1,identity}
-      CSRF_TRUSTED_ORIGINS: ${IDENTITY_CSRF_TRUSTED_ORIGINS:-http://localhost:8010}
+      CSRF_TRUSTED_ORIGINS: ${IDENTITY_CSRF_TRUSTED_ORIGINS:-http://localhost:8010,http://localhost:3000}
       POSTGRES_DATABASE_URL: postgresql://seven23:${POSTGRES_PASSWORD}@postgres:5432/identity
-      CORS_ALLOW_ALL_ORIGINS: "true"
-      EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend
+      CORS_ALLOW_ALL_ORIGINS: "false"
+      CORS_ALLOWED_ORIGINS: ${IDENTITY_CORS_ALLOWED_ORIGINS:-http://localhost:3000}
+      SECURE_SSL_REDIRECT: ${IDENTITY_SECURE_SSL_REDIRECT:-true}
+      SESSION_COOKIE_SECURE: ${IDENTITY_SESSION_COOKIE_SECURE:-true}
+      CSRF_COOKIE_SECURE: ${IDENTITY_CSRF_COOKIE_SECURE:-true}
+      EMAIL_HOST: ${IDENTITY_EMAIL_HOST:-}
+      EMAIL_PORT: ${IDENTITY_EMAIL_PORT:-587}
+      EMAIL_HOST_USER: ${IDENTITY_EMAIL_HOST_USER:-}
+      EMAIL_HOST_PASSWORD: ${IDENTITY_EMAIL_HOST_PASSWORD:-}
+      EMAIL_USE_TLS: ${IDENTITY_EMAIL_USE_TLS:-true}
+      DEFAULT_FROM_EMAIL: ${IDENTITY_DEFAULT_FROM_EMAIL:-noreply@localhost}
+    healthcheck:
+      test: ["CMD", "python", "/app/tools/healthcheck.py"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
 
   seven23:
     build: .
@@ -60,20 +86,39 @@ services:
       postgres:
         condition: service_healthy
       identity:
-        condition: service_started
+        condition: service_healthy
     ports:
       - "${SEVEN23_PORT:-8000}:8000"
     environment:
+      DEBUG: "false"
       DATABASE_URL: postgresql://seven23:${POSTGRES_PASSWORD}@postgres:5432/seven23
       SECRET_KEY: ${SEVEN23_SECRET_KEY:?Set SEVEN23_SECRET_KEY in .env}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-admin@localhost}
-      # iss claim and the URL browsers use. JWKS is fetched inside Compose.
+      ALLOWED_HOSTS: ${SEVEN23_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      CSRF_TRUSTED_ORIGINS: ${SEVEN23_CSRF_TRUSTED_ORIGINS:-http://localhost:3000,http://localhost:8000}
+      CORS_ALLOWED_ORIGINS: ${SEVEN23_CORS_ALLOWED_ORIGINS:-http://localhost:3000}
       SHELLUI_ISSUER: ${SHELLUI_ISSUER:-http://localhost:8010}
-      SHELLUI_JWKS_URL: http://identity:8000/.well-known/jwks.json
+      SHELLUI_JWKS_URL: ${SHELLUI_JWKS_URL:-http://identity:8000/.well-known/jwks.json}
       SHELLUI_AUDIENCE: ${SHELLUI_AUDIENCE:-shellui}
-      # Empty disables the company_id check for a single-tenant Identity.
       SHELLUI_COMPANY_ID: ${SHELLUI_COMPANY_ID:-}
       SHELLUI_ADMIN_URL: ${SHELLUI_ADMIN_URL:-http://localhost:8010/admin/}
+      EMAIL_HOST: ${EMAIL_HOST:-}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-true}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os,sys,urllib.request; url='http://127.0.0.1:%s/api/health'%os.environ.get('PORT','8000'); sys.exit(0 if urllib.request.urlopen(url, timeout=4).status==200 else 1)",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 90s
+      retries: 3
 
 volumes:
   postgres-data:

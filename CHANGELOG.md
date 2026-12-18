@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 ### ✨ Feature
 
 - Add a zero-knowledge vault API. `GET /api/v1/vault/` lists wrapped key slots. `POST /api/v1/vault/slots/` stores a slot of kind `passkey_prf`, `passphrase` or `recovery_key`. `DELETE /api/v1/vault/slots/<id>/` removes one slot owned by the caller and rejects deletion of the last slot. The server stores salt, iv, wrapped key and optional KDF parameters. It refuses a plaintext `cipher` and does not keep a column for one
-- Add `docker-compose.yml` for Postgres, Redis, Shellui Identity (`shellui/identity-service:0.19.1`) and Seven23, plus `.env.example`
+- Add `docker-compose.dev.yml` (no `.env`, `runserver`, bind-mounted source, Identity RS256 key generated into a volume) and a production `docker-compose.yml` (`DEBUG=false`, gunicorn, required secrets, health checks, explicit CORS origins) for Postgres, Redis, Shellui Identity (`shellui/identity-service:0.19.1`) and Seven23
 
 ### 🗑 Removed
 

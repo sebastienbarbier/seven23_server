@@ -57,3 +57,19 @@ SHELLUI_ADMIN_URL=https://admin.shellui.com
 | `SHELLUI_ADMIN_URL` | `https://admin.shellui.com` | `shellui.admin_url` on `GET /api/init`. Self-hosted stacks usually set this to the Identity admin, for example `http://localhost:8010/admin/` |
 
 Access tokens must be RS256 and include `iss`, `aud`, `exp`, `iat`, `jti`, `sub`, and `token_type` with the value `access`. Keys are cached and fetched again when a token names a `kid` that is not in the cache.
+
+## Hosts and browser origins
+
+```shell
+ALLOWED_HOSTS=localhost,127.0.0.1
+CSRF_TRUSTED_ORIGINS=http://localhost:3000,http://localhost:8000
+CORS_ALLOWED_ORIGINS=http://localhost:3000
+```
+
+| Variable | When unset | When set |
+| --- | --- | --- |
+| `ALLOWED_HOSTS` | `*` (any host) | Comma-separated hostnames, no scheme |
+| `CSRF_TRUSTED_ORIGINS` | `https://seven23.io` and `https://*.seven23.io` | Replaces that list. Full origins, including the scheme |
+| `CORS_ALLOWED_ORIGINS` | Every browser origin is allowed | Only those origins. `http://localhost:3000` is the local frontend |
+
+Dev Compose sets the local frontend origins for you. Production Compose reads `SEVEN23_ALLOWED_HOSTS`, `SEVEN23_CSRF_TRUSTED_ORIGINS`, and `SEVEN23_CORS_ALLOWED_ORIGINS` from `.env`.

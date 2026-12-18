@@ -1,0 +1,109 @@
+# Local backend stack. No .env file.
+#
+#   docker compose -f docker-compose.dev.yml up --build
+#
+# Identity: http://localhost:8010
+# Seven23:  http://localhost:8000  (Django runserver, this repo bind-mounted)
+#
+# Postgres, Redis, and the Identity signing key live in Compose volumes.
+# The RSA key is generated on first start and is not committed.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: seven23
+      POSTGRES_PASSWORD: seven23
+      POSTGRES_DB: seven23
+    volumes:
+      - postgres-dev-data:/var/lib/postgresql/data
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U seven23 -d seven23"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:8-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  identity:
+    image: shellui/identity-service:0.19.1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8010:8000"
+    entrypoint: ["/bin/bash", "/identity-dev-entrypoint.sh"]
+    volumes:
+      - identity-dev-keys:/keys
+      - ./docker/identity-dev-entrypoint.sh:/identity-dev-entrypoint.sh:ro
+    environment:
+      # Local only. Not a production secret.
+      SECRET_KEY: dev-only-shellui-identity-secret-not-for-production-use
+      DEBUG: "true"
+      JWT_ISSUER: http://localhost:8010
+      JWT_AUDIENCE: shellui
+      REDIS_URL: redis://redis:6379/0
+      ALLOWED_HOSTS: localhost,127.0.0.1,identity
+      CSRF_TRUSTED_ORIGINS: http://localhost:8010,http://localhost:3000,http://127.0.0.1:3000
+      POSTGRES_DATABASE_URL: postgresql://seven23:seven23@postgres:5432/identity
+      CORS_ALLOW_ALL_ORIGINS: "true"
+      EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend
+      SECURE_SSL_REDIRECT: "false"
+    healthcheck:
+      test: ["CMD", "python", "/app/tools/healthcheck.py"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 10
+
+  seven23:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    entrypoint: ["/bin/sh", "/app/docker/entrypoint.dev.sh"]
+    volumes:
+      - .:/app
+    environment:
+      DEBUG: "True"
+      SECRET_KEY: dev-only-seven23-secret-not-for-production-use-000000
+      DATABASE_URL: postgresql://seven23:seven23@postgres:5432/seven23
+      CONTACT_EMAIL: dev@localhost
+      ALLOWED_HOSTS: "*"
+      CSRF_TRUSTED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000,http://localhost:8000
+      CORS_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      SHELLUI_ISSUER: http://localhost:8010
+      SHELLUI_JWKS_URL: http://identity:8000/.well-known/jwks.json
+      SHELLUI_AUDIENCE: shellui
+      SHELLUI_COMPANY_ID: ""
+      SHELLUI_ADMIN_URL: http://localhost:8010/admin/
+      PYTHONDONTWRITEBYTECODE: "1"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os,sys,urllib.request; url='http://127.0.0.1:%s/api/health'%os.environ.get('PORT','8000'); sys.exit(0 if urllib.request.urlopen(url, timeout=4).status==200 else 1)",
+        ]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 10
+
+volumes:
+  postgres-dev-data:
+  identity-dev-keys:
