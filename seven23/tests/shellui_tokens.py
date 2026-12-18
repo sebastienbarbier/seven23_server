@@ -6,6 +6,7 @@ import time
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.conf import settings
+from django.core.cache import cache
 from jwt.algorithms import RSAAlgorithm
 from rest_framework.test import APIClient
 
@@ -21,7 +22,9 @@ class ShelluiApiTestMixin:  # pylint: disable=too-few-public-methods
         self.client = APIClient()
         self.keys = ShelluiKeySet()
         self.keys.install()
+        cache.clear()
         self.addCleanup(clear_jwks_cache)
+        self.addCleanup(cache.clear)
 
 
 class ShelluiKeySet:
@@ -64,10 +67,12 @@ class ShelluiKeySet:
             'aud': settings.SHELLUI_AUDIENCE,
             'exp': now + 300,
             'iat': now,
+            'auth_time': now,
             'jti': f'jti-{self._n}',
             'sub': f'user-{self._n}',
             'token_type': 'access',
             'email': f'person-{self._n}@seven23.test',
+            'email_verified': True,
             'user_metadata': {
                 'is_company_owner': False,
                 'is_staff': False,

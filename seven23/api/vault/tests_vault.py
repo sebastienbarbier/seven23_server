@@ -1,6 +1,9 @@
 """Wrapped vault key slots: create, read, delete, and per-user isolation."""
 # pylint: disable=missing-function-docstring
 
+import time
+from unittest import mock
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework import status
@@ -169,3 +172,129 @@ class VaultApiTests(ShelluiApiTestMixin, TestCase):
         self.assertTrue(VaultKeySlot.objects.filter(id=slot_id).exists())
         alice = User.objects.get(email='alice@seven23.test')
         self.assertEqual(VaultKeySlot.objects.get(id=slot_id).user_id, alice.id)
+
+    def test_field_and_count_limits(self):
+        oversized = self.client.post(
+            '/api/v1/vault/slots/',
+            _slot(salt='s' * 257),
+            format='json',
+            **self.alice,
+        )
+        self.assertEqual(oversized.status_code, status.HTTP_400_BAD_REQUEST)
+        wrapped = self.client.post(
+            '/api/v1/vault/slots/',
+            _slot(wrapped_key='k' * 4097),
+            format='json',
+            **self.alice,
+        )
+        self.assertEqual(wrapped.status_code, status.HTTP_400_BAD_REQUEST)
+        deep = {'a': {'b': {'c': {'d': {'e': 'too-deep'}}}}}
+        kdf = self.client.post(
+            '/api/v1/vault/slots/',
+            _slot(kdf_params=deep),
+            format='json',
+            **self.alice,
+        )
+        self.assertEqual(kdf.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(VaultKeySlot.objects.count(), 0)
+
+        for index in range(VaultKeySlot.MAX_SLOTS_PER_USER):
+            created = self.client.post(
+                '/api/v1/vault/slots/',
+                _slot(label=f'Slot {index}'),
+                format='json',
+                **self.alice,
+            )
+            self.assertEqual(created.status_code, status.HTTP_201_CREATED, created.content)
+        extra = self.client.post(
+            '/api/v1/vault/slots/',
+            _slot(label='One too many'),
+            format='json',
+            **self.alice,
+        )
+        self.assertEqual(extra.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            VaultKeySlot.objects.filter(user__email='alice@seven23.test').count(),
+            VaultKeySlot.MAX_SLOTS_PER_USER,
+        )
+
+    def test_recovery_and_penultimate_delete_require_step_up(self):
+        first = self.client.post(
+            '/api/v1/vault/slots/',
+            _slot(label='Daily', kind='passphrase'),
+            format='json',
+            **self.alice,
+        ).json()
+        second = self.client.post(
+            '/api/v1/vault/slots/',
+            _slot(label='Paper', kind='recovery_key'),
+            format='json',
+            **self.alice,
+        ).json()
+        third = self.client.post(
+            '/api/v1/vault/slots/',
+            _slot(label='Phone', kind='passkey_prf', credential_id='cred'),
+            format='json',
+            **self.alice,
+        ).json()
+        stale = self.keys.authorization(
+            sub='alice',
+            email='alice@seven23.test',
+            auth_time=int(time.time()) - 600,
+        )
+        recovery = self.client.delete(
+            f"/api/v1/vault/slots/{second['id']}/",
+            **stale,
+        )
+        self.assertEqual(recovery.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertTrue(VaultKeySlot.objects.filter(id=second['id']).exists())
+
+        removed = self.client.delete(
+            f"/api/v1/vault/slots/{third['id']}/",
+            **stale,
+        )
+        self.assertEqual(removed.status_code, status.HTTP_204_NO_CONTENT)
+
+        penultimate = self.client.delete(
+            f"/api/v1/vault/slots/{first['id']}/",
+            **stale,
+        )
+        self.assertEqual(penultimate.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(VaultKeySlot.objects.count(), 2)
+
+        fresh = self.client.delete(
+            f"/api/v1/vault/slots/{first['id']}/",
+            **self.alice,
+        )
+        self.assertEqual(fresh.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(VaultKeySlot.objects.count(), 1)
+
+    def test_delete_takes_a_row_lock_when_supported(self):
+        first = self.client.post(
+            '/api/v1/vault/slots/',
+            _slot(label='One'),
+            format='json',
+            **self.alice,
+        ).json()
+        self.client.post(
+            '/api/v1/vault/slots/',
+            _slot(label='Two', kind='passphrase'),
+            format='json',
+            **self.alice,
+        )
+        called = {}
+
+        def spy(queryset, *args, **kwargs):  # pylint: disable=unused-argument
+            called['yes'] = True
+            return queryset
+
+        with mock.patch(
+            'seven23.api.vault.views.connection.features.has_select_for_update',
+            True,
+        ), mock.patch('django.db.models.query.QuerySet.select_for_update', spy):
+            response = self.client.delete(
+                f"/api/v1/vault/slots/{first['id']}/",
+                **self.alice,
+            )
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertTrue(called.get('yes'))

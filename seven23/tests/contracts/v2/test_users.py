@@ -46,8 +46,8 @@ class UserDeleteContractTest(ApiContractTestCase):
                 'key_verified': True,
                 'social_networks': '{"mastodon":"@ada"}',
                 'email': 'should-not-change@seven23.test',
-                'is_staff': True,
-                'is_company_owner': True,
+                'shellui_is_staff': True,
+                'shellui_is_company_owner': True,
             },
             format='json',
         )
@@ -56,7 +56,9 @@ class UserDeleteContractTest(ApiContractTestCase):
         self.assertEqual(data['avatar'], 'GRAVATAR')
         self.assertIs(data['auto_sync'], False)
         self.assertIs(data['key_verified'], True)
+        self.user.profile.refresh_from_db()
+        self.assertIs(self.user.profile.key_verified, True)
         self.assertEqual(data['social_networks'], '{"mastodon":"@ada"}')
         self.assertEqual(data['email'], self.user.email)
-        self.assertIs(data['is_staff'], False)
-        self.assertIs(data['is_company_owner'], False)
+        self.assertIs(data['shellui_is_staff'], False)
+        self.assertIs(data['shellui_is_company_owner'], False)

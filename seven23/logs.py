@@ -21,3 +21,6 @@ def print_settings_report():
 
     if 'EMAIL_BACKEND' in settings.errors:
         print('❌ ✉️  Emails are displayed in console')
+
+    if 'EMAIL_DISCARD' in settings.errors:
+        print('⚠️ EMAIL_HOST is unset. Mail is discarded and is not written to logs.')
