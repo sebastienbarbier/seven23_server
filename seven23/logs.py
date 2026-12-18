@@ -8,15 +8,16 @@ def print_settings_report():
     if settings.DEBUG:
         print('✅ 🔎 🐛 Debug is enabled')
 
-    print(f'Version: {settings.VERSION[0]}.{settings.VERSION[1]}.{settings.VERSION[2]}')
+    print(f'Version: {settings.VERSION}')
+    print(f'Shellui issuer: {settings.SHELLUI_ISSUER}')
 
     if 'SECRET_KEY' in settings.errors:
         print('⚠️ Secret key generated. Please set the environment variable SECRET_KEY to avoid this message.')
 
-    if 'ALLOW_ACCOUNT_CREATION' in settings.errors:
-        print('❌ 🙅‍♂️ Registration is disabled')
+    if settings.SHELLUI_COMPANY_ID is None:
+        print('✅ Shellui company filter is off (single-tenant identity)')
     else:
-        print('✅ 🙋‍♂️ Registration is enabled')
+        print(f'✅ Shellui company id: {settings.SHELLUI_COMPANY_ID}')
 
     if 'EMAIL_BACKEND' in settings.errors:
         print('❌ ✉️  Emails are displayed in console')

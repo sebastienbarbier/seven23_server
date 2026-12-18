@@ -1,0 +1,79 @@
+# Seven23 with Postgres and a self-hosted Shellui Identity.
+#
+#   cp .env.example .env
+#   # fill IDENTITY_SECRET_KEY, JWT_PRIVATE_KEY, SEVEN23_SECRET_KEY, POSTGRES_PASSWORD
+#   docker compose up --build
+#
+# Identity API: http://localhost:8010
+# Seven23 API:  http://localhost:8000
+# The official Identity image is shellui/identity-service on Docker Hub.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: seven23
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: seven23
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U seven23 -d seven23"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+
+  identity:
+    image: shellui/identity-service:0.19.1
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    ports:
+      - "${IDENTITY_PORT:-8010}:8000"
+    environment:
+      SECRET_KEY: ${IDENTITY_SECRET_KEY:?Set IDENTITY_SECRET_KEY in .env}
+      DEBUG: "false"
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:?Set JWT_PRIVATE_KEY in .env}
+      JWT_ISSUER: ${SHELLUI_ISSUER:-http://localhost:8010}
+      JWT_AUDIENCE: ${SHELLUI_AUDIENCE:-shellui}
+      REDIS_URL: redis://redis:6379/0
+      ALLOWED_HOSTS: ${IDENTITY_ALLOWED_HOSTS:-localhost,127.0.0.1,identity}
+      CSRF_TRUSTED_ORIGINS: ${IDENTITY_CSRF_TRUSTED_ORIGINS:-http://localhost:8010}
+      POSTGRES_DATABASE_URL: postgresql://seven23:${POSTGRES_PASSWORD}@postgres:5432/identity
+      CORS_ALLOW_ALL_ORIGINS: "true"
+      EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend
+
+  seven23:
+    build: .
+    image: sebastienbarbier/seven23:2.0.0
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity:
+        condition: service_started
+    ports:
+      - "${SEVEN23_PORT:-8000}:8000"
+    environment:
+      DATABASE_URL: postgresql://seven23:${POSTGRES_PASSWORD}@postgres:5432/seven23
+      SECRET_KEY: ${SEVEN23_SECRET_KEY:?Set SEVEN23_SECRET_KEY in .env}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-admin@localhost}
+      # iss claim and the URL browsers use. JWKS is fetched inside Compose.
+      SHELLUI_ISSUER: ${SHELLUI_ISSUER:-http://localhost:8010}
+      SHELLUI_JWKS_URL: http://identity:8000/.well-known/jwks.json
+      SHELLUI_AUDIENCE: ${SHELLUI_AUDIENCE:-shellui}
+      # Empty disables the company_id check for a single-tenant Identity.
+      SHELLUI_COMPANY_ID: ${SHELLUI_COMPANY_ID:-}
+      SHELLUI_ADMIN_URL: ${SHELLUI_ADMIN_URL:-http://localhost:8010/admin/}
+
+volumes:
+  postgres-data:

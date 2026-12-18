@@ -1,62 +1,72 @@
 """
-Frozen JSON shapes for API v1 (``settings.API_VERSION == [1, 1, 0]``).
+Frozen JSON shapes for API v2 (``settings.API_VERSION == [2, 0, 0]``).
 
-When these shapes must change incompatibly:
-  1. Bump ``API_VERSION`` in ``seven23/settings.py``
-  2. Add ``seven23/tests/contracts/v2/`` (keep v1 until clients migrate)
-  3. Point new clients at the new ``api_version``
+Resource payloads (accounts, categories, changes, currencies, debits and
+credits) kept the v1 field names. Init, auth and the user profile changed
+with the Shellui migration, so those shapes are the v2 contract.
 """
 
 from seven23.tests.contracts.shapes import AnyOf, DictOf, ListOf, Nullable, Optional
 
 # Keep in sync with seven23.settings.API_VERSION
-CONTRACT_API_VERSION = [1, 1, 0]
+CONTRACT_API_VERSION = [2, 0, 0]
 
 ISO_DATE = str  # YYYY-MM-DD
 ISO_DATETIME = str  # YYYY-MM-DDTHH:MM:SS[.ffffff]Z
 
 
-INIT_ANONYMOUS_V1 = {
-    'version': ListOf(int, allow_empty=False),
+SHELLUI_INIT_V2 = {
+    'identity_url': str,
+    'company_id': Nullable(AnyOf(int, str)),
+    'admin_url': str,
+}
+
+
+INIT_V2 = {
+    'version': str,
     'api_version': ListOf(int, allow_empty=False),
     'saas': bool,
     'allow_account_creation': bool,
     'contact': Nullable(str),
     'subscription': AnyOf(bool, dict),
+    'shellui': SHELLUI_INIT_V2,
     'terms_and_conditions_date': Nullable(ISO_DATE),
     'terms_and_conditions': Nullable(str),
     # saas and subscription are always false since the Stripe removal.
-    # stripe_product, stripe_prices, trial_period, stripe_key and subscription_price are gone.
 }
 
 
-PROFILE_V1 = {
+USER_V2 = {
+    'id': int,
+    'email': str,
+    'first_name': str,
     'avatar': str,
     'auto_sync': bool,
     'key_verified': bool,
     'social_networks': str,
+    'is_company_owner': bool,
+    'is_staff': bool,
+    'has_vault': bool,
 }
 
 
-USER_V1 = {
-    'pk': int,
-    'username': str,
-    'first_name': str,
-    'email': str,
-    'verified': bool,
-    'favoritesCurrencies': ListOf(int),
-    'profile': PROFILE_V1,
-    'valid_until': ISO_DATETIME,
+VAULT_SLOT_V2 = {
+    'id': int,
+    'kind': str,
+    'label': str,
+    'credential_id': Nullable(str),
+    'salt': str,
+    'iv': str,
+    'wrapped_key': str,
+    'kdf_params': Nullable(DictOf(True)),
+    'created_at': ISO_DATETIME,
 }
 
 
-TOKEN_KEY_V1 = {
-    'key': str,
-}
-
-
-AUTH_TOKEN_V1 = {
-    'token': str,
+VAULT_V2 = {
+    'has_vault': bool,
+    'version': int,
+    'key_slots': ListOf(VAULT_SLOT_V2),
 }
 
 
@@ -110,9 +120,3 @@ DRF_DETAIL_V1 = {
 }
 
 DRF_VALIDATION_V1 = DictOf(AnyOf(ListOf(str), str, DictOf(AnyOf(ListOf(str), str))))
-
-PASSWORD_CHANGE_V1 = DictOf(AnyOf(ListOf(str), str))  # often empty {} on success
-
-LOGOUT_V1 = {
-    'detail': str,
-}

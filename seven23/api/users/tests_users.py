@@ -1,83 +1,103 @@
-"""
-    Tests Account API
-"""
-import datetime
-from django.test import TransactionTestCase
-# Default user model may get swapped out of the system and hence.
-from django.contrib.auth.models import User
+"""Profile read, update and account deletion."""
+# pylint: disable=missing-function-docstring
 
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from rest_framework import status
 from rest_framework.test import APIClient
 
-from rest_framework import status
-
-from seven23.models.accounts.models import Account, AccountGuests
-from seven23.models.categories.models import Category
-from seven23.models.transactions.models import DebitsCredits
+from seven23.models.accounts.models import Account
 from seven23.models.currency.models import Currency
+from seven23.models.identity.models import ShelluiIdentity
+from seven23.models.vault.models import VaultKeySlot
+from seven23.tests.shellui_tokens import ShelluiApiTestMixin
+
+User = get_user_model()
 
 
-class ApiUsersTest(TransactionTestCase):
-    """ Account retrieve """
+class ApiUsersTest(ShelluiApiTestMixin, TestCase):
+    """Bearer-authenticated profile endpoints."""
 
     def setUp(self):
-        self.client = APIClient()
-        self.user = User.objects.create_user(username='foo', email='test2@sebastienbarbier.com')
+        super().setUp()
+        self.headers = self.keys.authorization(
+            sub='profile-user',
+            email='profile@seven23.test',
+            user_metadata={'is_company_owner': False, 'is_staff': True},
+        )
+        created = self.client.get('/api/v1/user/', **self.headers)
+        self.assertEqual(created.status_code, status.HTTP_200_OK)
+        self.user = User.objects.get(email='profile@seven23.test')
 
-    def test_registration_new_user(self):
-        """
-            Create a user using rest-auth and get auth key in response.
-        """
-        response = self.client.post('/api/v1/rest-auth/registration/', {
-            'username': 'test',
-            'password1': 'testtest',
-            'password2': 'testtest',
-            'email': 'test@sebastienbarbier.com',
-            'origin': 'https://next.seven23.io',
-        }, format='json')
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        data = response.json()
-        # Test if response data key is define, a string, and not empty or blank
-        self.assertTrue('key' in data)
-
-        # Verify user serializer is returning profile user
-        response = self.client.get('/api/v1/rest-auth/user/', HTTP_AUTHORIZATION='Token ' + data['key'])
+    def test_get_profile(self):
+        response = self.client.get('/api/v1/user/', **self.headers)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         data = response.json()
-        # Test if response data key is define, a string, and not empty or blank
-        self.assertTrue('username' in data)
-        self.assertEqual(data['username'], 'test')
-        self.assertTrue('email' in data)
-        self.assertTrue('profile' in data)
-        self.assertTrue('avatar' in data['profile'])
-        self.assertTrue('auto_sync' in data['profile'])
-        self.assertTrue('key_verified' in data['profile'])
-        self.assertTrue('social_networks' in data['profile'])
-        self.assertTrue(data['profile']['auto_sync'])
-        self.assertFalse(data['profile']['key_verified'])
+        self.assertEqual(data['id'], self.user.id)
+        self.assertEqual(data['email'], 'profile@seven23.test')
+        self.assertEqual(data['avatar'], 'NONE')
+        self.assertIs(data['auto_sync'], True)
+        self.assertIs(data['key_verified'], False)
+        self.assertIs(data['is_staff'], True)
+        self.assertIs(data['is_company_owner'], False)
+        self.assertIs(data['has_vault'], False)
 
-
-    def test_wrong_email_syntax(self):
-        """
-            Create a user using rest-auth and get auth key in response.
-        """
-        self.client.force_authenticate(user=self.user)
-        # Fetch newly created profile and verify if email is valid
-        response = self.client.get('/api/v1/rest-auth/user/')
+    def test_patch_profile_fields(self):
+        response = self.client.patch(
+            '/api/v1/user/',
+            {
+                'first_name': 'Grace',
+                'avatar': 'NOMADLIST',
+                'auto_sync': False,
+                'key_verified': True,
+                'social_networks': '[]',
+            },
+            format='json',
+            **self.headers,
+        )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        data = response.json()
-        self.assertEqual(data['email'], 'test2@sebastienbarbier.com')
-        # Update email with valid email return 200
-        response = self.client.post('/api/v1/users/email', {
-            'email': 'test2@sebastienbarbier.com',
-        }, format='json')
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.user.profile.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'Grace')
+        self.assertEqual(self.user.profile.avatar, 'NOMADLIST')
+        self.assertIs(self.user.profile.auto_sync, False)
+        self.assertIs(self.user.profile.key_verified, True)
+        self.assertEqual(self.user.profile.social_networks, '[]')
 
-        response = self.client.get('/api/v1/rest-auth/user/')
-        data = response.json()
-        self.assertEqual(data['email'], 'test2@sebastienbarbier.com')
-
-        # Update email with vunalid email return 400
-        response = self.client.post('/api/v1/users/email', {
-            'email': 'ThisIsNotAnEmail',
-        }, format='json')
+    def test_patch_rejects_unknown_avatar(self):
+        response = self.client.patch(
+            '/api/v1/user/',
+            {'avatar': 'PHOTO'},
+            format='json',
+            **self.headers,
+        )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_delete_removes_seven23_data_without_a_password(self):
+        currency = Currency.objects.create(name='Euro', sign='€', code='EUR')
+        Account.objects.create(owner=self.user, name='Cash', currency=currency)
+        VaultKeySlot.objects.create(
+            user=self.user,
+            kind=VaultKeySlot.KIND_RECOVERY_KEY,
+            label='Paper',
+            salt='salt',
+            iv='iv',
+            wrapped_key='wrapped',
+        )
+        user_id = self.user.id
+        response = self.client.delete(
+            '/api/v1/user/delete',
+            {'password': 'ignored'},
+            format='json',
+            **self.headers,
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.content, b'')
+        self.assertFalse(User.objects.filter(id=user_id).exists())
+        self.assertFalse(Account.objects.filter(owner_id=user_id).exists())
+        self.assertFalse(VaultKeySlot.objects.filter(user_id=user_id).exists())
+        self.assertFalse(ShelluiIdentity.objects.filter(user_id=user_id).exists())
+
+    def test_unauthenticated_profile_is_rejected(self):
+        response = APIClient().get('/api/v1/user/')
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)

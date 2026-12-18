@@ -6,7 +6,7 @@
 from seven23.settings import *
 import seven23.settings as _app_settings
 
-# Force registration routes on for the test suite (urls.py reads seven23.settings).
+# /api/init still reports this flag. Sign-in itself is Shellui Identity.
 _app_settings.ALLOW_ACCOUNT_CREATION = True
 ALLOW_ACCOUNT_CREATION = True
 

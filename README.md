@@ -37,6 +37,18 @@ uv run python manage.py runserver 0.0.0.0:8000
 
 See the [installation docs](https://seven23-server.readthedocs.io/en/latest/installation.html) for details.
 
+## Self-hosting with Shellui Identity
+
+Sign-in is a Shellui Identity access token (`Authorization: Bearer`). The hosted defaults point at EU Identity (`https://id.eu.shellui.com`, company `8`). To run Identity beside this server:
+
+```shell
+cp .env.example .env
+# Set POSTGRES_PASSWORD, IDENTITY_SECRET_KEY, JWT_PRIVATE_KEY and SEVEN23_SECRET_KEY.
+docker compose up --build
+```
+
+That Compose file starts Postgres, Redis, `shellui/identity-service:0.19.1` on port 8010, and Seven23 on port 8000. Leave `SHELLUI_COMPANY_ID` empty for a single-tenant Identity server. The steps, including how to generate the Identity signing key, are in the [deployment docs](docs/deployment.md).
+
 ## Commands
 
 ```shell

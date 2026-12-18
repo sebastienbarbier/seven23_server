@@ -1,69 +1,52 @@
-"""
-    Root views of api
-"""
+"""Signed-in user profile and account deletion."""
 
-import json
-import os
-import markdown2
 from django.http import HttpResponse
-from rest_framework.decorators import api_view
-from rest_framework.authtoken.models import Token
-from allauth.account.models import EmailAddress
-from django.contrib.auth import authenticate
-from django.core.validators import validate_email
-from seven23.models.rest_auth.serializers import UserSerializer
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
-@api_view(['POST'])
-def email(request):
+from seven23.api.users.serializers import UserProfileSerializer
+from seven23.models.profile.models import Profile
+
+
+def _ensure_profile(user):
+    if not hasattr(user, 'profile'):
+        Profile.objects.create(user=user)
+
+
+@api_view(['GET', 'PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def user_profile(request):
+    """Read or update the Seven23 profile, or delete the local account."""
+    if request.method == 'DELETE':
+        return _delete_user(request)
+    _ensure_profile(request.user)
+    if request.method == 'PATCH':
+        serializer = UserProfileSerializer(
+            request.user,
+            data=request.data,
+            partial=True,
+            context={'request': request},
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+    serializer = UserProfileSerializer(request.user, context={'request': request})
+    return Response(serializer.data)
+
+
+def _delete_user(request):
+    """Delete the signed-in user and cascaded Seven23 data.
+
+    Shellui Identity authenticates the caller. There is no password check:
+    v2 accounts do not have a Seven23 password.
     """
-        Update user email adress
-    """
-    try:
-        email = EmailAddress.objects.get(user=request.user)
-        new_email = request.data.get("email", "")
-        validate_email(new_email)  # Raises a ValidationError if the email is invalid
-        email.email = new_email
-        email.primary = True
-        email.save()
-
-        request.user.email = request.data['email']
-        request.user.save()
-    except EmailAddress.DoesNotExist:
-        EmailAddress.objects.create(
-            user = request.user,
-            primary = True,
-            email = request.data['email'])
-
-        request.user.email = request.data['email']
-        request.user.save()
-    except:
-        return HttpResponse(status=400)
-
-    # Return json format string.
-    j = json.dumps(UserSerializer(request.user).data, separators=(',', ':'))
-    return HttpResponse(j, content_type='application/json')
-
-@api_view(["DELETE"])
-def revoke_token(request):
-    """
-        Revoke user token
-    """
-    try:
-        token = Token.objects.get(user=request.user)
-        token.delete()
-    except:
-        return HttpResponse(status=404)
-
+    request.user.delete()
     return HttpResponse(status=200)
 
-@api_view(["DELETE"])
+
+@api_view(['DELETE'])
+@permission_classes([IsAuthenticated])
 def delete_user(request):
-    """
-        Permanently delete a user
-    """
-    # Confirm provided password to be valid to trigger the deletion.
-    if authenticate(username=request.user.username, password=request.data['password']):
-        request.user.delete()
-        return HttpResponse(status=200)
-    else:
-        return HttpResponse(status=400)
+    """``DELETE /api/v1/user/delete``. Same behaviour as ``DELETE /api/v1/user/``."""
+    return _delete_user(request)
