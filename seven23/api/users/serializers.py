@@ -1,6 +1,7 @@
 """Serializer for the signed-in Seven23 profile."""
 
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 
 from seven23.models.profile.models import Profile
 from seven23.models.vault.models import VaultKeySlot
@@ -24,7 +25,12 @@ def metadata_flag(request, name):
 class UserProfileSerializer(serializers.Serializer):
     """Flat user profile returned by ``/api/v1/user/``.
 
-    ``key_verified`` is server-owned. Clients can read it and cannot set it.
+    ``key_verified`` is the signed-in user's own "recovery key saved" flag.
+    ``PATCH`` sets it with a top-level boolean, ``{"key_verified": true}``.
+    A nested ``{"profile": {...}}`` body is not part of this contract and is
+    ignored. The write always targets ``request.user`` and cannot change
+    another account.
+
     ``shellui_is_staff`` and ``shellui_is_company_owner`` repeat Identity
     ``user_metadata`` under names that are not Django's staff flag.
     """
@@ -34,7 +40,7 @@ class UserProfileSerializer(serializers.Serializer):
     first_name = serializers.CharField(allow_blank=True, required=False, max_length=150)
     avatar = serializers.ChoiceField(choices=Profile.AVATAR_OPTIONS, required=False)
     auto_sync = serializers.BooleanField(required=False)
-    key_verified = serializers.BooleanField(read_only=True)
+    key_verified = serializers.BooleanField(required=False)
     social_networks = serializers.CharField(
         allow_blank=True,
         required=False,
@@ -64,12 +70,15 @@ class UserProfileSerializer(serializers.Serializer):
         raise NotImplementedError('Users are created from a Shellui access token.')
 
     def update(self, instance, validated_data):
+        request = self.context.get('request')
+        if request is None or instance.pk != getattr(request.user, 'pk', None):
+            raise PermissionDenied('You can only update your own profile.')
         profile = instance.profile
         if 'first_name' in validated_data:
             instance.first_name = validated_data['first_name']
             instance.save(update_fields=['first_name'])
         profile_fields = []
-        for field in ('avatar', 'auto_sync', 'social_networks'):
+        for field in ('avatar', 'auto_sync', 'key_verified', 'social_networks'):
             if field in validated_data:
                 setattr(profile, field, validated_data[field])
                 profile_fields.append(field)

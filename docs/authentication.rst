@@ -52,7 +52,7 @@ A later token updates ``User.email`` only when ``email_verified`` is true and no
 Profile and deletion
 --------------------
 
-``GET`` and ``PATCH /api/v1/user/`` read and update the Seven23 profile (``first_name``, ``avatar``, ``auto_sync``, ``social_networks``). Email is read-only. ``key_verified`` is read-only: the server owns that bit, and a client cannot set it.
+``GET`` and ``PATCH /api/v1/user/`` read and update the Seven23 profile (``first_name``, ``avatar``, ``auto_sync``, ``key_verified``, ``social_networks``). Email is read-only. ``key_verified`` is a top-level boolean the signed-in user sets after saving a recovery key (``{"key_verified": true}``). A nested ``profile`` object is ignored. The write applies only to the caller.
 
 ``DELETE /api/v1/user/`` and ``DELETE /api/v1/user/delete`` remove the local user and cascaded Seven23 data. The access token must carry ``auth_time`` from an interactive sign-in in the last five minutes (``SHELLUI_STEP_UP_MAX_AGE``). A refresh keeps the old ``auth_time``, so it is not enough. There is no Seven23 password.
 
