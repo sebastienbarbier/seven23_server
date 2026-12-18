@@ -37,6 +37,28 @@ uv run python manage.py runserver 0.0.0.0:8000
 
 See the [installation docs](https://seven23-server.readthedocs.io/en/latest/installation.html) for details.
 
+## Backend stack (Postgres, Redis, Shellui Identity, Seven23)
+
+Sign-in is a Shellui Identity access token (`Authorization: Bearer`). Both Compose files run only the backend: Postgres, Redis, `shellui/identity-service:0.19.1`, and this server. Details are in the [deployment docs](docs/deployment.md).
+
+Local dev, no `.env` file. Seven23 uses `runserver` with this repo bind-mounted. Identity generates an RS256 key into a volume on first start and prints magic-link mail to its logs.
+
+```shell
+docker compose -f docker-compose.dev.yml up --build
+```
+
+- Identity: http://localhost:8010
+- Seven23: http://localhost:8000
+- Frontend origin allowed by Seven23: http://localhost:3000
+
+Production / self-hosted. `DEBUG=false`, gunicorn, no source mount, secrets from `.env`, explicit CORS origins.
+
+```shell
+cp .env.example .env
+# Set POSTGRES_PASSWORD, IDENTITY_SECRET_KEY, JWT_PRIVATE_KEY and SEVEN23_SECRET_KEY.
+docker compose up --build -d
+```
+
 ## Commands
 
 ```shell

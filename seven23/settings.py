@@ -16,6 +16,7 @@ import dj_database_url
 from django.core.management.utils import get_random_secret_key
 
 from seven23.logs import print_settings_report
+from seven23.shellui_config import normalize_company_id
 
 # Errors is an array of variable name as string
 # to display report at the end of settings
@@ -34,9 +35,19 @@ if os.environ.get('SENTRY_DSN'):
 BASE_DIR = os.path.dirname(os.path.dirname(__file__))
 
 with open(os.path.join(BASE_DIR, 'pyproject.toml'), 'rb') as pyproject:
-    VERSION = [int(part) for part in tomllib.load(pyproject)['project']['version'].split('.')]
+    VERSION = tomllib.load(pyproject)['project']['version']
 
-API_VERSION = [1, 1, 0]
+API_VERSION = [2, 0, 0]
+
+# Shellui Identity. Hosted EU is the default. Self-hosted servers override these.
+# An empty SHELLUI_COMPANY_ID disables the company_id check (single-tenant Identity).
+SHELLUI_ISSUER = os.environ.get('SHELLUI_ISSUER', 'https://id.eu.shellui.com')
+SHELLUI_AUDIENCE = os.environ.get('SHELLUI_AUDIENCE', 'shellui')
+SHELLUI_JWKS_URL = os.environ.get('SHELLUI_JWKS_URL') or (
+    SHELLUI_ISSUER.rstrip('/') + '/.well-known/jwks.json'
+)
+SHELLUI_ADMIN_URL = os.environ.get('SHELLUI_ADMIN_URL') or 'https://admin.shellui.com'
+SHELLUI_COMPANY_ID = normalize_company_id(os.environ.get('SHELLUI_COMPANY_ID', '8'))
 
 PROJECT_PATH = os.path.realpath(os.path.dirname(__file__))
 
@@ -51,17 +62,22 @@ if not SECRET_KEY:
 DEBUG = os.environ.get('DEBUG', 'false').lower() in ('true', '1')
 MAINTENANCE = os.environ.get('MAINTENANCE', 'false').lower() in ('true', '1')
 
-# Allow public account creation
+# Kept on /api/init for older clients. Sign-in is Shellui Identity, so this
+# flag no longer opens a local registration route.
 ALLOW_ACCOUNT_CREATION = \
     os.environ.get('ALLOW_ACCOUNT_CREATION', 'false').lower() == 'true' or\
     os.environ.get('ALLOW_ACCOUNT_CREATION', '0') == '1'
-if not ALLOW_ACCOUNT_CREATION:
-    errors.append("ALLOW_ACCOUNT_CREATION")
-
-OLD_PASSWORD_FIELD_ENABLED = True
 
 APPEND_SLASH = True
-ALLOWED_HOSTS = ['*']
+
+
+def _csv_env(name):
+    """Split a comma-separated environment variable into a list of values."""
+    return [part.strip() for part in os.environ.get(name, '').split(',') if part.strip()]
+
+# Unset means any host, which matches older installs. Compose sets a real list.
+_allowed_hosts = _csv_env('ALLOWED_HOSTS')
+ALLOWED_HOSTS = _allowed_hosts or ['*']
 
 DEFAULT_AUTO_FIELD = 'django.db.models.AutoField'
 
@@ -178,27 +194,20 @@ INSTALLED_APPS = (
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    'django.contrib.sites',
     'rest_framework',
-    'rest_framework.authtoken', # Token Authentification
     'drf_spectacular',
-    'allauth',
-    'allauth.account',
-    'allauth.socialaccount',
-    'dj_rest_auth.registration',
-    'dj_rest_auth',
     'storages',
     'seven23.models.accounts',
     'seven23.models.categories',
     'seven23.models.currency',
+    'seven23.models.identity',
     'seven23.models.profile',
     'seven23.models.saas',
     'seven23.models.terms',
     'seven23.models.tokens',
-    'seven23.models.transactions'
+    'seven23.models.transactions',
+    'seven23.models.vault',
 )
-
-SITE_ID = 1 # Required by rest_auth
 
 MIDDLEWARE = MIDDLEWARE + (
     'corsheaders.middleware.CorsMiddleware',
@@ -208,56 +217,51 @@ MIDDLEWARE = MIDDLEWARE + (
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    'allauth.account.middleware.AccountMiddleware',
     'seven23.middleware.maintenance_middleware',
     'seven23.middleware.active_user_middleware',
 )
 
-CSRF_TRUSTED_ORIGINS = [
+# Unset keeps the public seven23.io origins. Set CSRF_TRUSTED_ORIGINS to replace them.
+_csrf_origins = _csv_env('CSRF_TRUSTED_ORIGINS')
+CSRF_TRUSTED_ORIGINS = _csrf_origins or [
     'https://seven23.io',
     'https://*.seven23.io',
 ]
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
-        'rest_framework.authentication.TokenAuthentication',
+        'seven23.auth.authentication.ShelluiAuthentication',
     ),
     'DEFAULT_FILTER_BACKENDS': ('django_filters.rest_framework.DjangoFilterBackend',),
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 }
 
-REST_AUTH = {
-    'SESSION_LOGIN': False,
-    'USER_DETAILS_SERIALIZER': 'seven23.models.rest_auth.serializers.UserSerializer',
-    'PASSWORD_RESET_SERIALIZER': 'seven23.models.rest_auth.serializers.PasswordResetSerializer',
-}
-
-ACCOUNT_LOGIN_METHODS = {'username', 'email'}
-ACCOUNT_SIGNUP_FIELDS = ['username*', 'email*', 'password1*', 'password2*']
-ACCOUNT_EMAIL_VERIFICATION = 'optional'
-
 SPECTACULAR_SETTINGS = {
     'TITLE': 'Seven23 API',
     'DESCRIPTION': (
-        '<strong>To use authentication</strong>, click on the authorize button and set value '
-        '<code>Token ADD_YOUR_TOKEN_HERE</code>.<br />Key can be found calling '
-        '<code>/api-token-auth</code> or in-app at the <em>setting server</em> section.'
+        '<strong>To use authentication</strong>, click on the authorize button and paste a '
+        'Shellui Identity access token. Send it as '
+        '<code>Authorization: Bearer &lt;token&gt;</code>. '
+        'The token is an RS256 JWT from the issuer advertised by <code>/api/init</code>.'
     ),
-    'VERSION': 'v1',
+    'VERSION': 'v2',
     'CONTACT': {'email': 'seven23@sebastienbarbier.com'},
     'LICENSE': {'name': 'MIT License'},
     'SERVE_INCLUDE_SCHEMA': False,
     'PREPROCESSING_HOOKS': [
         'seven23.schema.clean_caret_router_paths',
     ],
-    'SECURITY': [{'TokenAuth': []}],
+    'SECURITY': [{'BearerAuth': []}],
     'APPEND_COMPONENTS': {
         'securitySchemes': {
-            'TokenAuth': {
-                'type': 'apiKey',
-                'in': 'header',
-                'name': 'Authorization',
-                'description': 'Token-based authentication. Example: "Token 9944b09199c62bcf9418ad846dd0e4bbdfc6ee4b"',
+            'BearerAuth': {
+                'type': 'http',
+                'scheme': 'bearer',
+                'bearerFormat': 'JWT',
+                'description': (
+                    'Shellui Identity access token. '
+                    'Example: "Bearer eyJhbGciOiJSUzI1NiIs..."'
+                ),
             }
         }
     },
@@ -269,7 +273,14 @@ ROOT_URLCONF = 'seven23.urls'
 
 WSGI_APPLICATION = 'seven23.wsgi.application'
 
-CORS_ALLOW_ALL_ORIGINS = True
+# Unset keeps every browser origin, which matches older installs.
+# CORS_ALLOWED_ORIGINS (comma-separated) switches to that explicit list.
+_cors_origins = _csv_env('CORS_ALLOWED_ORIGINS')
+if _cors_origins:
+    CORS_ALLOW_ALL_ORIGINS = False
+    CORS_ALLOWED_ORIGINS = _cors_origins
+else:
+    CORS_ALLOW_ALL_ORIGINS = True
 
 CONTACT_EMAIL = os.environ.get('CONTACT_EMAIL')
 DEFAULT_FROM_EMAIL = CONTACT_EMAIL

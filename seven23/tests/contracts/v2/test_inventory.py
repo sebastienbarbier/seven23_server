@@ -5,8 +5,8 @@ from django.urls import URLPattern, URLResolver, get_resolver
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from seven23.tests.contracts.v1.base import ApiContractTestCase
-from seven23.tests.contracts.v1.schemas import CONTRACT_API_VERSION
+from seven23.tests.contracts.v2.base import ApiContractTestCase
+from seven23.tests.contracts.v2.schemas import CONTRACT_API_VERSION
 from seven23.tests.contracts.shapes import (
     AnyOf,
     DictOf,
@@ -77,7 +77,7 @@ class ApiVersionContractTest(ApiContractTestCase):
 
 
 def _collect_api_paths(patterns=None, prefix=''):
-    """Return sorted unique path templates under /api/ (excluding allauth HTML)."""
+    """Return sorted unique path templates under /api/."""
     if patterns is None:
         patterns = get_resolver().url_patterns
 
@@ -94,14 +94,8 @@ def _collect_api_paths(patterns=None, prefix=''):
                     .replace('$', '')
                     .replace('\\.', '.')
                 )
-                # Skip allauth browser pages and format-suffix clones
-                if cleaned.startswith('api/accounts'):
-                    continue
                 if '<drf_format_suffix' in cleaned or '.(?P<format>' in route:
                     continue
-                if cleaned.endswith('/') and cleaned.count('/') > 2:
-                    # keep trailing slash for rest-auth style routes
-                    pass
                 paths.append('/' + cleaned if not cleaned.startswith('/') else cleaned)
     return sorted(set(paths))
 
@@ -115,22 +109,17 @@ class ApiUrlInventoryContractTest(TransactionTestCase):
     """
 
     EXPECTED_CORE_PATHS = {
-        '/api/api-token-auth',
         '/api/init',
+        '/api/health',
         '/api/v1/accounts',
         '/api/v1/categories',
         '/api/v1/changes',
         '/api/v1/currencies',
         '/api/v1/debitscredits',
+        '/api/v1/user/',
         '/api/v1/user/delete',
-        '/api/v1/users/token',
-        '/api/v1/users/email',
-        '/api/v1/rest-auth/login/',
-        '/api/v1/rest-auth/logout/',
-        '/api/v1/rest-auth/user/',
-        '/api/v1/rest-auth/password/change/',
-        '/api/v1/rest-auth/password/reset/',
-        '/api/v1/rest-auth/password/reset/confirm/',
+        '/api/v1/vault/',
+        '/api/v1/vault/slots/',
     }
 
     def test_core_api_paths_are_registered(self):
@@ -162,12 +151,14 @@ class ApiUrlInventoryContractTest(TransactionTestCase):
         client = APIClient()
         probes = [
             ('/api/init', 'get'),
+            ('/api/health', 'get'),
             ('/api/v1/currencies', 'get'),
             ('/api/v1/accounts', 'get'),
             ('/api/v1/categories', 'get'),
             ('/api/v1/changes', 'get'),
             ('/api/v1/debitscredits', 'get'),
-            ('/api/v1/rest-auth/user/', 'get'),
+            ('/api/v1/user/', 'get'),
+            ('/api/v1/vault/', 'get'),
         ]
         for path, method in probes:
             response = getattr(client, method)(path)

@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [2.0.0] - 2026-12-18
+
+### 🚨 Changed
+
+- **Breaking:** replace username, password and DRF token login with Shellui Identity Bearer JWTs. `GET /api/init` now returns `version` as `"2.0.0"`, `api_version` as `[2, 0, 0]`, and `shellui` with `identity_url`, `company_id` and `admin_url`
+- Hosted EU defaults are issuer `https://id.eu.shellui.com`, audience `shellui`, company id `8`, JWKS `<issuer>/.well-known/jwks.json`, and admin URL `https://admin.shellui.com`. Override `SHELLUI_ISSUER`, `SHELLUI_AUDIENCE`, `SHELLUI_COMPANY_ID`, `SHELLUI_JWKS_URL` and `SHELLUI_ADMIN_URL` for a self-hosted Identity server. An empty `SHELLUI_COMPANY_ID` turns the company check off and returns `company_id: null` (single-tenant Identity). Unset still means company `8`
+- Access tokens must be RS256 with `iss`, `aud`, `exp`, `iat`, `jti`, `sub` and `token_type` `access`. Signing keys are cached and refreshed when a `kid` is unknown. `company_id` matches as an integer or a numeric string (`8` and `"8"`)
+- The first accepted token for an `(issuer, sub)` pair links a v1 user when exactly one unlinked local user has the same email, ignoring case. Several unlinked users with that email are rejected so one Shellui subject cannot take over the wrong account. Otherwise a new user is created, with the token email, a generated username, and no usable password
+- `GET` and `PATCH /api/v1/user/` return `id`, `email`, `first_name`, `avatar`, `auto_sync`, `key_verified`, `social_networks`, `is_company_owner`, `is_staff` and `has_vault`. `is_company_owner` and `is_staff` are the token `user_metadata` booleans. `PATCH` updates the Seven23 profile fields only
+- `DELETE /api/v1/user/delete` and `DELETE /api/v1/user/` delete the local account and cascaded Seven23 data. The Bearer token is the authorization. A password is not required
+
+### ✨ Feature
+
+- Add a zero-knowledge vault API. `GET /api/v1/vault/` lists wrapped key slots. `POST /api/v1/vault/slots/` stores a slot of kind `passkey_prf`, `passphrase` or `recovery_key`. `DELETE /api/v1/vault/slots/<id>/` removes one slot owned by the caller and rejects deletion of the last slot. The server stores salt, iv, wrapped key and optional KDF parameters. It refuses a plaintext `cipher` and does not keep a column for one
+- Add `docker-compose.dev.yml` (no `.env`, `runserver`, bind-mounted source, Identity RS256 key generated into a volume) and a production `docker-compose.yml` (`DEBUG=false`, gunicorn, required secrets, health checks, explicit CORS origins) for Postgres, Redis, Shellui Identity (`shellui/identity-service:0.19.1`) and Seven23
+
+### 🗑 Removed
+
+- Remove `POST /api/api-token-auth`, `/api/v1/rest-auth/` (login, logout, registration, password reset, password change, user details), `/api/v1/users/token`, `/api/v1/users/email` and the allauth HTML routes
+- Remove `django-allauth`, `dj-rest-auth`, `drf-writable-nested` and DRF `TokenAuthentication`. Django admin and `createsuperuser` stay on session authentication
+
+### 🔒 Security
+
+- New API users have no Seven23 password. A v1 email is linked only when the unlinked match is unique
+- Vault key material is wrapped by the client. Requests that include `cipher` are rejected and the value is not stored
+
 ## [1.7.1] - 2026-12-17
 
 ### ✨ Feature

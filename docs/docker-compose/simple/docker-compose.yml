@@ -1,3 +1,6 @@
+# Older nginx example. Sign-in is Shellui Identity as of 2.0.0.
+# Use the repository root docker-compose.yml to run Seven23, Postgres and Identity together.
+
 version: '3.1'
 
 services:

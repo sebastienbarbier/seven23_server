@@ -3,8 +3,8 @@
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from seven23.tests.contracts.v1.base import ApiContractTestCase
-from seven23.tests.contracts.v1.schemas import ACCOUNT_V1, DRF_DETAIL_V1, DRF_VALIDATION_V1
+from seven23.tests.contracts.v2.base import ApiContractTestCase
+from seven23.tests.contracts.v2.schemas import ACCOUNT_V1, DRF_DETAIL_V1, DRF_VALIDATION_V1
 from seven23.tests.contracts.shapes import AnyOf, ListOf, assert_json_shape
 
 

@@ -1,16 +1,13 @@
 [project]
 name = "seven23-server"
-version = "1.7.1"
+version = "2.0.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "django==6.1.4",
     "djangorestframework==3.18.3",
     "django-filter==26.2",
     "django-cors-headers==4.9.0",
-    "django-allauth==65.23.1",
-    "dj-rest-auth==7.2.0",
     "drf-spectacular==0.30.0",
-    "drf-writable-nested==0.7.2",
     "django-sass-processor==1.4.2",
     "django-sass-processor-dart-sass==0.1.0",
     "django-compressor==4.7.0",
@@ -24,6 +21,8 @@ dependencies = [
     "sentry-sdk==3.1.0",
     "whitenoise==6.12.0",
     "markdown2==2.5.6",
+    "pyjwt==2.15.1",
+    "cryptography==51.0.1",
 ]
 
 [dependency-groups]

@@ -3,10 +3,9 @@
 from django.contrib.auth.models import User
 from django.test import TransactionTestCase
 from rest_framework import status
-from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
-from seven23.tests.contracts.v1.schemas import CONTRACT_API_VERSION
+from seven23.tests.contracts.v2.schemas import CONTRACT_API_VERSION
 from seven23.tests.contracts.shapes import assert_json_shape
 from seven23.models.accounts.models import Account
 from seven23.models.categories.models import Category
@@ -68,7 +67,6 @@ class ApiContractTestCase(TransactionTestCase):
             account=self.account,
             blob='{"from":"USD","to":"EUR"}',
         )
-        self.token = Token.objects.create(user=self.user)
         self.client.force_authenticate(user=self.user)
 
     def assertShape(self, data, schema, path='$'):
@@ -91,7 +89,7 @@ class ApiContractTestCase(TransactionTestCase):
             msg=(
                 'api_version drifted from contract schemas. '
                 'If the JSON shape changed intentionally, bump API_VERSION '
-                'and update seven23.tests.contracts.v1.schemas.'
+                'and update seven23.tests.contracts.v2.schemas.'
             ),
         )
         self.assertEqual(
