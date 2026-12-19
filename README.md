@@ -16,7 +16,7 @@ Seven23 server instance is powered by [django](https://www.djangoproject.com/) a
 
 ## Quick start
 
-Requires [uv](https://docs.astral.sh/uv/), **Python 3.12**, and [Dart Sass](https://sass-lang.com/install/) on your PATH (for SCSS; replaces libsass).
+Requires [uv](https://docs.astral.sh/uv/), **Python 3.14**, and [Dart Sass](https://sass-lang.com/install/) on your PATH (for SCSS; replaces libsass).
 
 Install uv if needed:
 
