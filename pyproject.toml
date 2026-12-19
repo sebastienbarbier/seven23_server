@@ -1,7 +1,7 @@
 [project]
 name = "seven23-server"
 version = "2.0.0"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.14,<3.15"
 dependencies = [
     "django==6.1.4",
     "djangorestframework==3.18.3",
