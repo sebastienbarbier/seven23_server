@@ -22,6 +22,14 @@ from seven23.models.identity.linking import (
 from seven23.shellui_config import company_ids_match
 
 
+class UncountedFailure(AuthenticationFailed):
+    """A rejected token that is not evidence of guessing.
+
+    Raised for a correctly signed token that expired, which every client sends
+    now and then, and when this server cannot load the signing keys.
+    """
+
+
 _REQUIRED_CLAIMS = ['exp', 'iat', 'iss', 'aud', 'jti', 'sub', 'token_type']
 
 
@@ -44,17 +52,16 @@ def _claim_text(value):
 
 
 def _client_ip(request):
-    """Direct peer address. Forwarded headers are not trusted here."""
+    """Direct peer address. Forwarded headers are not trusted here.
+
+    Behind a reverse proxy every client shares this address, so it must never
+    decide whether a valid token is accepted.
+    """
     return request.META.get('REMOTE_ADDR') or 'unknown'
 
 
 def _failure_key(request):
     return f'seven23-auth-fail:{_client_ip(request)}'
-
-
-def _is_bearer_attempt(request):
-    header = request.META.get('HTTP_AUTHORIZATION', '')
-    return header.lower().startswith('bearer')
 
 
 def auth_failures_blocked(request):
@@ -95,7 +102,8 @@ def _reject_long_lived_token(claims):
 
 def _jwt_failure(exc):
     if isinstance(exc, jwt.ExpiredSignatureError):
-        return AuthenticationFailed('Token has expired.')
+        # PyJWT checks the signature before the dates.
+        return UncountedFailure('Token has expired.')
     if isinstance(exc, jwt.InvalidIssuerError):
         return AuthenticationFailed('Invalid issuer.')
     if isinstance(exc, jwt.InvalidAudienceError):
@@ -117,7 +125,7 @@ def _signing_key(token):
     except UnknownSigningKey as exc:
         raise AuthenticationFailed('Unknown signing key.') from exc
     except JwksError as exc:
-        raise AuthenticationFailed('Unable to load signing keys.') from exc
+        raise UncountedFailure('Unable to load signing keys.') from exc
 
 
 def _verify_token(token):
@@ -170,22 +178,32 @@ class ShelluiAuthentication(BaseAuthentication):
 
         try:
             result = self._authenticate_token(request)
-        except (AuthenticationFailed, Throttled) as exc:
-            django_request.shellui_auth_error = exc
-            raise
+        except AuthenticationFailed as exc:
+            error = self._limited(request, exc)
+            django_request.shellui_auth_error = error
+            if error is exc:
+                raise
+            raise error from exc
         if result is not None:
             django_request.shellui_auth = result
         return result
 
-    def _authenticate_token(self, request):
-        if _is_bearer_attempt(request) and auth_failures_blocked(request):
-            raise Throttled(detail='Too many authentication attempts.')
+    @staticmethod
+    def _limited(request, error):
+        """Count a failure, and answer 429 once this address has too many.
 
-        try:
-            token = _bearer_token(request)
-        except AuthenticationFailed:
-            record_auth_failure(request)
-            raise
+        The limit only changes the answer to a bad token. A valid token was
+        already accepted, so one client cannot lock out the others.
+        """
+        if isinstance(error, UncountedFailure):
+            return error
+        if auth_failures_blocked(request):
+            return Throttled(detail='Too many authentication attempts.')
+        record_auth_failure(request)
+        return error
+
+    def _authenticate_token(self, request):
+        token = _bearer_token(request)
         if token is None:
             return None
 
@@ -199,22 +217,15 @@ class ShelluiAuthentication(BaseAuthentication):
                 email_verified=claims.get('email_verified') is True,
             )
         except AmbiguousEmailLink as exc:
-            record_auth_failure(request)
             raise AuthenticationFailed(
                 'Multiple unlinked accounts share this email address.'
             ) from exc
         except LinkConflict as exc:
-            record_auth_failure(request)
             raise AuthenticationFailed('Unable to link this account.') from exc
         except ValueError as exc:
-            record_auth_failure(request)
             raise AuthenticationFailed('Invalid token.') from exc
-        except AuthenticationFailed:
-            record_auth_failure(request)
-            raise
 
         if not user.is_active:
-            record_auth_failure(request)
             raise AuthenticationFailed('User is inactive.')
         return (user, claims)
 

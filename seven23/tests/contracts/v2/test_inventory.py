@@ -119,6 +119,7 @@ class ApiUrlInventoryContractTest(TransactionTestCase):
         '/api/v1/user/',
         '/api/v1/user/delete',
         '/api/v1/vault/',
+        '/api/v1/vault/migrate/',
         '/api/v1/vault/slots/',
     }
 
