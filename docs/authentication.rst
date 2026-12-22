@@ -66,7 +66,7 @@ Guests do not receive ``Account.name`` or ``preferences`` from ``/api/v1/account
 Vault
 -----
 
-``/api/v1/vault/`` stores wrapped key slots only (``passkey_prf``, ``passphrase``, ``recovery_key``). The server never accepts a plaintext ``cipher``. Field lengths are capped, and a user can store at most eight slots. Deleting the last remaining slot is rejected. Deleting a ``recovery_key``, or the slot that would leave only one, requires the same recent ``auth_time`` as account deletion. One user cannot read or delete another user's slots. Django admin lists the slot metadata and does not render ``salt``, ``iv``, or ``wrapped_key``.
+``/api/v1/vault/`` stores wrapped key slots only (``passkey_prf``, ``passphrase``, ``recovery_key``). The server never accepts a plaintext ``cipher``. Field lengths are capped, and a user can store at most eight slots. Deleting the last remaining slot is rejected. Deleting a ``recovery_key``, or the slot that would leave only one, requires the same recent ``auth_time`` as account deletion. One user cannot read or delete another user's slots. ``POST /api/v1/vault/migrate/`` converts a v1 user: it stores the first slot and every re-encrypted ``preferences``, ``blob`` and ``social_networks`` value in one transaction. It answers 409 and writes nothing when a vault exists or when the data changed since the client read it. Django admin lists the slot metadata and does not render ``salt``, ``iv``, or ``wrapped_key``.
 
 What the server stores in the clear
 ------------------------------------

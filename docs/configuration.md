@@ -58,7 +58,9 @@ SHELLUI_ADMIN_URL=https://admin.shellui.com
 
 Access tokens must be RS256 and include `iss`, `aud`, `exp`, `iat`, `jti`, `sub`, and `token_type` with the value `access`. `exp - iat` must be at most 15 minutes (`SHELLUI_MAX_ACCESS_TOKEN_LIFETIME`, default `900`). Keys are cached for 15 minutes. A `kid` that is not in a fresh cache is rejected without another download. Set `SHELLUI_JWKS_URL` to an internal hostname when the public issuer is not reachable from the Seven23 container. The download does not follow redirects.
 
-`SHELLUI_STEP_UP_MAX_AGE` (default `300`) is how recent `auth_time` must be before account deletion or deletion of a vault recovery factor. `SHELLUI_AUTH_FAILURE_LIMIT` (default `60`) and `SHELLUI_AUTH_FAILURE_WINDOW` (default `60` seconds) rate-limit failed bearer tokens per direct client IP, per process.
+`SHELLUI_STEP_UP_MAX_AGE` (default `300`) is how recent `auth_time` must be before account deletion or deletion of a vault recovery factor. `SHELLUI_AUTH_FAILURE_LIMIT` (default `60`) and `SHELLUI_AUTH_FAILURE_WINDOW` (default `60` seconds) rate-limit failed bearer tokens per direct client IP, per process. Past the limit, a bad token gets 429 instead of 401. Valid tokens are always accepted, because clients behind a reverse proxy share one direct IP. Expired tokens are not counted.
+
+`DATA_UPLOAD_MAX_MEMORY_SIZE` (default `33554432`, 32 MB) caps a request body. Bulk imports and the vault migration send all rows in one body.
 
 ## Hosts and browser origins
 
