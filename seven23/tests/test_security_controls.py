@@ -194,6 +194,24 @@ class ThrottleTests(ShelluiApiTestMixin, TestCase):
         self.assertEqual(third.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
         self.assertEqual(self.keys.calls, 0)
 
+    @override_settings(SHELLUI_AUTH_FAILURE_LIMIT=1)
+    def test_failures_do_not_block_a_valid_token_from_the_same_address(self):
+        cache.clear()
+        bad = {'HTTP_AUTHORIZATION': 'Bearer not-a-jwt'}
+        self.client.get('/api/v1/user/', **bad)
+        blocked = self.client.get('/api/v1/user/', **bad)
+        self.assertEqual(blocked.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+        valid = self.client.get('/api/v1/user/', **self.keys.authorization())
+        self.assertEqual(valid.status_code, status.HTTP_200_OK)
+
+    @override_settings(SHELLUI_AUTH_FAILURE_LIMIT=1)
+    def test_expired_tokens_are_not_counted(self):
+        cache.clear()
+        for _ in range(3):
+            headers = self.keys.authorization(iat=1000, exp=1300)
+            response = self.client.get('/api/v1/user/', **headers)
+            self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
     def test_vault_writes_use_their_own_throttle(self):
         from seven23.api.throttles import VaultWriteThrottle
 

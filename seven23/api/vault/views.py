@@ -15,6 +15,11 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from seven23.api.throttles import VaultWriteThrottle
+from seven23.api.vault.migration import (
+    DataChanged,
+    VaultMigrationSerializer,
+    convert_user_data,
+)
 from seven23.api.vault.serializers import VaultKeySlotSerializer
 from seven23.auth.step_up import require_step_up
 from seven23.models.vault.models import VaultKeySlot
@@ -26,18 +31,27 @@ def _slots_for(user):
     return VaultKeySlot.objects.filter(user=user)
 
 
-def _lock_slots(user):
-    queryset = _slots_for(user).order_by('id')
+def _for_update(queryset):
     if connection.features.has_select_for_update:
-        queryset = queryset.select_for_update()
-    return list(queryset)
+        return queryset.select_for_update()
+    return queryset
+
+
+def _lock_slots(user):
+    return list(_for_update(_slots_for(user).order_by('id')))
 
 
 def _lock_user(user):
-    queryset = get_user_model().objects.filter(pk=user.pk)
-    if connection.features.has_select_for_update:
-        queryset = queryset.select_for_update()
-    queryset.get()
+    _for_update(get_user_model().objects.filter(pk=user.pk)).get()
+
+
+def _vault_body(user):
+    slots = _slots_for(user)
+    return {
+        'has_vault': slots.exists(),
+        'version': VAULT_VERSION,
+        'key_slots': VaultKeySlotSerializer(slots, many=True).data,
+    }
 
 
 @api_view(['GET'])
@@ -45,12 +59,37 @@ def _lock_user(user):
 @throttle_classes([VaultWriteThrottle])
 def vault_detail(request):
     """Return whether this user has a vault and the wrapped key slots."""
-    slots = _slots_for(request.user)
-    return Response({
-        'has_vault': slots.exists(),
-        'version': VAULT_VERSION,
-        'key_slots': VaultKeySlotSerializer(slots, many=True).data,
-    })
+    return Response(_vault_body(request.user))
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+@throttle_classes([VaultWriteThrottle])
+def vault_migrate(request):
+    """Store the first key slot and the re-encrypted data together.
+
+    Answers 409 and writes nothing when the user already has a vault, or when
+    the stored data is not what the client converted.
+    """
+    serializer = VaultMigrationSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    try:
+        with transaction.atomic():
+            _lock_user(request.user)
+            if _slots_for(request.user).exists():
+                return Response(
+                    {'detail': 'This user already has a vault.', 'code': 'vault_exists'},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            convert_user_data(request.user, data, _for_update)
+            VaultKeySlot.objects.create(user=request.user, **data['slot'])
+    except DataChanged:
+        return Response(
+            {'detail': 'The data changed. Read it again and retry.', 'code': 'data_changed'},
+            status=status.HTTP_409_CONFLICT,
+        )
+    return Response(_vault_body(request.user), status=status.HTTP_201_CREATED)
 
 
 @api_view(['POST'])

@@ -71,6 +71,10 @@ SHELLUI_CLOCK_SKEW_SECONDS = int(os.environ.get('SHELLUI_CLOCK_SKEW_SECONDS', '3
 SHELLUI_AUTH_FAILURE_LIMIT = int(os.environ.get('SHELLUI_AUTH_FAILURE_LIMIT', '60'))
 SHELLUI_AUTH_FAILURE_WINDOW = int(os.environ.get('SHELLUI_AUTH_FAILURE_WINDOW', '60'))
 
+# Django refuses bodies over 2.5 MB by default. A bulk import, or the vault
+# migration of a few thousand transactions, is one JSON body larger than that.
+DATA_UPLOAD_MAX_MEMORY_SIZE = int(os.environ.get('DATA_UPLOAD_MAX_MEMORY_SIZE', str(32 * 1024 * 1024)))
+
 PROJECT_PATH = os.path.realpath(os.path.dirname(__file__))
 
 # SECURITY WARNING: keep the secret key used in production secret!

@@ -7,9 +7,18 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+### ✨ Feature
+
+- Add `POST /api/v1/vault/migrate/`. It stores the first vault key slot and all re-encrypted data of a v1 user in one transaction, and refuses the request when the data changed since the client read it. An interrupted migration no longer leaves data locked with a lost key
+
 ### 🛠 Improvements
 
 - Run the server on **Python 3.14**. The Docker base image is `python:3.14-slim-bookworm`. `.python-version`, `pyproject.toml`, `uv.lock`, GitHub Actions, Read the Docs, and the install docs match that version
+
+### 🐛 Bug Fixes
+
+- Failed sign-ins from one client no longer block the others behind a reverse proxy. The failure limit now applies to bad tokens only, and expired tokens are not counted
+- Accept request bodies up to 32 MB (`DATA_UPLOAD_MAX_MEMORY_SIZE`), so a large account can be migrated or imported
 
 ## [2.0.0] - 2026-12-18
 
