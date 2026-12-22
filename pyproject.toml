@@ -27,10 +27,10 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "sphinx==9.1.1",
-    "sphinx-rtd-theme==3.1.0",
+    "sphinx==9.2.0",
+    "sphinx-rtd-theme==3.1.1",
     "sphinx-autobuild==2025.8.25",
-    "myst-parser==5.2.0",
+    "myst-parser==5.2.1",
     "pylint==4.2.0",
     "pylint-django==2.8.0",
 ]
