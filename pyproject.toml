@@ -12,8 +12,8 @@ dependencies = [
     "django-sass-processor-dart-sass==0.1.0",
     "django-compressor==4.7.0",
     "django-storages==1.14.6",
-    "boto3==1.45.2",
-    "dj-database-url==3.1.2",
+    "boto3==1.45.5",
+    "dj-database-url==3.2.0",
     "gunicorn==27.0.1",
     "psycopg[binary]==3.3.10",
     "python-dotenv==1.2.4",
@@ -28,10 +28,10 @@ dependencies = [
 [dependency-groups]
 dev = [
     "sphinx==9.1.1",
-    "sphinx-rtd-theme==3.1.0",
+    "sphinx-rtd-theme==3.1.1",
     "sphinx-autobuild==2025.8.25",
-    "myst-parser==5.2.0",
-    "pylint==4.2.0",
+    "myst-parser==5.2.1",
+    "pylint==4.2.1",
     "pylint-django==2.8.0",
 ]
 
