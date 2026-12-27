@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [2.0.1] - 2026-12-27
+
+### 🐛 Bug Fixes
+
+- The server starts again when `SENTRY_DSN` is set. 2.0.0 stopped at startup with `Unknown option 'send_default_pii'`, an option that sentry-sdk 3 removed
+
+### 🔒 Security
+
+- Error reports to Sentry leave out the user, IP address, cookies, request bodies, query strings, database queries, and local variables. sentry-sdk 3 collects them by default, and 1.7.0 and 1.7.1 used those defaults
+
 ## [2.0.0] - 2026-12-27
 
 ### ✨ Feature

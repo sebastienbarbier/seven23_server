@@ -17,7 +17,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.core.management.utils import get_random_secret_key
 
 from seven23.logs import print_settings_report
-from seven23.sentry_scrub import sentry_before_send
+from seven23.sentry_scrub import SENTRY_DATA_COLLECTION, sentry_before_send
 from seven23.shellui_config import CompanyFilterError, resolve_company_filter
 
 # Errors is an array of variable name as string
@@ -32,7 +32,7 @@ if os.environ.get('SENTRY_DSN'):
         dsn=os.environ.get('SENTRY_DSN'),
         environment=os.getenv('SENTRY_ENVIRONMENT', 'undefined'),
         integrations=[DjangoIntegration()],
-        send_default_pii=False,
+        data_collection=SENTRY_DATA_COLLECTION,
         before_send=sentry_before_send,
     )
 
