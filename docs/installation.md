@@ -15,7 +15,7 @@ cd seven23_server
 
 ## Install uv
 
-This project is managed with [uv](https://docs.astral.sh/uv/). Requires **Python 3.12**.
+This project is managed with [uv](https://docs.astral.sh/uv/). Requires **Python 3.14**.
 
 Install uv if needed:
 
@@ -27,7 +27,7 @@ See the [uv installation docs](https://docs.astral.sh/uv/getting-started/install
 
 ## Dependencies
 
-Create the virtual environment and install locked dependencies (uv will fetch Python 3.12 if needed):
+Create the virtual environment and install locked dependencies (uv will fetch Python 3.14 if needed):
 
 ```shell
 uv sync
