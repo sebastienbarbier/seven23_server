@@ -17,6 +17,7 @@ from seven23.auth.jwks import JwksError, UnknownSigningKey, get_jwks_cache
 from seven23.models.identity.linking import (
     AmbiguousEmailLink,
     LinkConflict,
+    UnverifiedEmailLink,
     resolve_user,
 )
 from seven23.shellui_config import company_ids_match
@@ -219,6 +220,11 @@ class ShelluiAuthentication(BaseAuthentication):
         except AmbiguousEmailLink as exc:
             raise AuthenticationFailed(
                 'Multiple unlinked accounts share this email address.'
+            ) from exc
+        except UnverifiedEmailLink as exc:
+            raise UncountedFailure(
+                'A Seven23 account already uses this email address, but the address is not '
+                'verified. Your data is safe. Sign in with an email link to open it.'
             ) from exc
         except LinkConflict as exc:
             raise AuthenticationFailed('Unable to link this account.') from exc

@@ -2,9 +2,12 @@
 
 v1 migration links ``(issuer, sub)`` to an existing local user only when
 ``email_verified`` is exactly true and exactly one unlinked, non-staff user
-has that email. Staff and superusers are never adopted: operators stay on
-``createsuperuser`` and an out-of-band link. A missing or false verification
-claim creates a new user and leaves existing rows alone.
+has that email. When several do, the only one that owns accounts is linked.
+Staff and superusers are never adopted: operators stay on ``createsuperuser``
+and the ``link_shellui_user`` command. A missing or false verification
+claim creates a new user and leaves existing rows alone, unless an unlinked
+user with that email owns accounts. Sign-in is then refused: a new empty user
+would look like lost data.
 
 The candidate rows are locked with ``select_for_update`` when the database
 supports it. A one-to-one collision raises ``LinkConflict`` instead of
@@ -16,15 +19,20 @@ import re
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection, transaction
 
+from seven23.models.accounts.models import Account
 from seven23.models.identity.models import ShelluiIdentity
 
 
 class AmbiguousEmailLink(Exception):
-    """More than one unlinked local user has this email."""
+    """Several unlinked local users have this email, and none is the clear owner."""
 
     def __init__(self, email):
         super().__init__(email)
         self.email = email
+
+
+class UnverifiedEmailLink(Exception):
+    """An unlinked user with this email owns accounts, but the email is not proven."""
 
 
 class LinkConflict(Exception):
@@ -112,6 +120,21 @@ def _adoptable_matches(email):
     return list(_lock(queryset))
 
 
+def _single_owner(matches):
+    """Narrow several matches to the only one that owns accounts, if there is one.
+
+    v1 allowed two registrations with one address, often an abandoned empty one.
+    """
+    if len(matches) < 2:
+        return matches
+    owners = set(
+        Account.objects.filter(owner__in=matches).values_list('owner_id', flat=True)
+    )
+    if len(owners) != 1:
+        return matches
+    return [user for user in matches if user.pk in owners]
+
+
 def _link_or_create(issuer, sub, email, email_verified):
     user_model = get_user_model()
     existing = (
@@ -126,7 +149,7 @@ def _link_or_create(issuer, sub, email, email_verified):
         return existing.user
 
     if email and email_verified:
-        matches = _adoptable_matches(email)
+        matches = _single_owner(_adoptable_matches(email))
         if len(matches) > 1:
             raise AmbiguousEmailLink(email)
         if len(matches) == 1:
@@ -134,6 +157,11 @@ def _link_or_create(issuer, sub, email, email_verified):
             ShelluiIdentity.objects.create(user=user, issuer=issuer, sub=sub)
             _sync_email(user, email)
             return user
+
+    if email and not email_verified:
+        matches = _adoptable_matches(email)
+        if Account.objects.filter(owner__in=matches).exists():
+            raise UnverifiedEmailLink()
 
     user = user_model.objects.create_user(
         username=_unique_username(email, sub),
@@ -167,7 +195,9 @@ def resolve_user(issuer, sub, email, email_verified=False):
 
     ``email_verified`` must be the boolean ``True``. Any other value skips
     adoption of an existing user. Raises ``AmbiguousEmailLink`` when several
-    adoptable users share ``email``. Raises ``LinkConflict`` when a concurrent
+    adoptable users share ``email`` and not exactly one of them owns accounts.
+    Raises ``UnverifiedEmailLink`` when an unverified ``email`` belongs to an
+    unlinked user who owns accounts. Raises ``LinkConflict`` when a concurrent
     one-to-one insert loses. A concurrent first sign-in that loses the unique
     ``(issuer, sub)`` race returns the user the winner linked.
     """
