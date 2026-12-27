@@ -40,7 +40,7 @@ Seven23 stores one ``(issuer, sub)`` link per local user. The pair is unique.
 On the first accepted token for that pair:
 
 - Adoption of a v1 user requires ``email_verified`` to be the boolean ``true``, and exactly one local user who is not staff and not a superuser, has no Shellui link, and has the same email, ignoring case. That user is linked. This is how a v1 account keeps its data after the address has been verified by Identity.
-- If the verification claim is missing or not ``true``, Seven23 creates a new user and does not touch existing rows.
+- If the verification claim is missing or not ``true``, Seven23 creates a new user and does not touch existing rows. When an unlinked user with that email owns accounts, it refuses the token instead, so nobody lands in an empty account and believes their data is lost.
 - Staff and superusers are never adopted by email. Link an operator with ``python manage.py link_shellui_user <username> --sub <Shellui user id>``. If that person already signed in and got an empty account, the command moves the link. It refuses when the new account holds data.
 - If several adoptable users share that email, the only one that owns accounts is linked. When none or several own accounts, Seven23 refuses the token. It does not guess which account to take, and it does not create a new one.
 - Otherwise it creates a user with the email from the token, a generated username, and no usable password, then links ``(issuer, sub)``.

@@ -5,7 +5,9 @@ v1 migration links ``(issuer, sub)`` to an existing local user only when
 has that email. When several do, the only one that owns accounts is linked.
 Staff and superusers are never adopted: operators stay on ``createsuperuser``
 and the ``link_shellui_user`` command. A missing or false verification
-claim creates a new user and leaves existing rows alone.
+claim creates a new user and leaves existing rows alone, unless an unlinked
+user with that email owns accounts. Sign-in is then refused: a new empty user
+would look like lost data.
 
 The candidate rows are locked with ``select_for_update`` when the database
 supports it. A one-to-one collision raises ``LinkConflict`` instead of
@@ -27,6 +29,10 @@ class AmbiguousEmailLink(Exception):
     def __init__(self, email):
         super().__init__(email)
         self.email = email
+
+
+class UnverifiedEmailLink(Exception):
+    """An unlinked user with this email owns accounts, but the email is not proven."""
 
 
 class LinkConflict(Exception):
@@ -152,6 +158,11 @@ def _link_or_create(issuer, sub, email, email_verified):
             _sync_email(user, email)
             return user
 
+    if email and not email_verified:
+        matches = _adoptable_matches(email)
+        if Account.objects.filter(owner__in=matches).exists():
+            raise UnverifiedEmailLink()
+
     user = user_model.objects.create_user(
         username=_unique_username(email, sub),
         email=email,
@@ -184,7 +195,9 @@ def resolve_user(issuer, sub, email, email_verified=False):
 
     ``email_verified`` must be the boolean ``True``. Any other value skips
     adoption of an existing user. Raises ``AmbiguousEmailLink`` when several
-    adoptable users share ``email`` and not exactly one of them owns accounts. Raises ``LinkConflict`` when a concurrent
+    adoptable users share ``email`` and not exactly one of them owns accounts.
+    Raises ``UnverifiedEmailLink`` when an unverified ``email`` belongs to an
+    unlinked user who owns accounts. Raises ``LinkConflict`` when a concurrent
     one-to-one insert loses. A concurrent first sign-in that loses the unique
     ``(issuer, sub)`` race returns the user the winner linked.
     """
