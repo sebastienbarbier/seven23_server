@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 ### ✨ Feature
 
 - Add `POST /api/v1/vault/migrate/`. It stores the first vault key slot and all re-encrypted data of a v1 user in one transaction, and refuses the request when the data changed since the client read it. An interrupted migration no longer leaves data locked with a lost key
+- Add `python manage.py link_shellui_user <username> --sub <id>` to link a Shellui user to an existing account, for staff accounts and changed email addresses
+
+### 🚨 Changed
+
+- On PostgreSQL the upgrade keeps the 1.x login tables, so the 1.x image can start again if the upgrade is rolled back. Deleting a user still removes their rows
+- When several 1.x users share a verified email, the only one that owns accounts is linked. Sign-in is still refused when none or several do
 
 ### 🐛 Bug Fixes
 
