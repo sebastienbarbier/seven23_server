@@ -1,6 +1,10 @@
 """Deployment defaults, terms sanitizing, docs access, and throttles."""
 # pylint: disable=missing-function-docstring
 
+import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 from unittest import mock
 
@@ -18,7 +22,7 @@ from seven23.models.currency.models import Currency
 from seven23.models.terms.models import TermsAndConditions
 from seven23.models.transactions.models import DebitsCredits
 from seven23.models.vault.models import VaultKeySlot
-from seven23.sentry_scrub import sentry_before_send
+from seven23.sentry_scrub import SENTRY_DATA_COLLECTION, sentry_before_send
 from seven23.tests.shellui_tokens import ShelluiApiTestMixin
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -60,6 +64,50 @@ class SentryScrubTests(SimpleTestCase):
         self.assertEqual(headers['Accept'], 'application/json')
         self.assertEqual(cleaned['request']['cookies'], '[Filtered]')
         self.assertEqual(cleaned['request']['data'], '[Filtered]')
+
+
+class SentryStartupTests(SimpleTestCase):
+    def test_settings_load_with_sentry_on(self):
+        """The test settings have no DSN, so only a fresh process runs that branch."""
+        env = dict(
+            os.environ,
+            SENTRY_DSN='https://key@sentry.invalid/1',
+            SENTRY_ENVIRONMENT='test',
+            SECRET_KEY='test',
+            DJANGO_SETTINGS_MODULE='seven23.settings',
+        )
+        result = subprocess.run(
+            [sys.executable, '-c', 'import django; django.setup(); import sentry_sdk; '
+             'assert sentry_sdk.get_client().is_active()'],
+            cwd=_ROOT, env=env, capture_output=True, text=True, timeout=60, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+
+    def _error_event(self, data_collection, secrets):
+        config = json.dumps({'data_collection': data_collection, 'secrets': secrets})
+        result = subprocess.run(
+            [sys.executable, '-m', 'seven23.tests.sentry_probe', config],
+            cwd=_ROOT, capture_output=True, text=True, timeout=60, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        events = json.loads(result.stdout.strip().splitlines()[-1])
+        self.assertEqual(len(events), 1)
+        events[0].get('extra', {}).pop('sys.argv', None)  # the probe's own arguments
+        return json.dumps(events[0])
+
+    def test_an_error_event_holds_no_user_data(self):
+        secrets = {
+            'ip': '203.0.113.9', 'cookie': 'cookie-secret', 'query': 'query-secret',
+            'body': 'ledger-secret', 'header': 'header-secret',
+        }
+        event = self._error_event(SENTRY_DATA_COLLECTION, secrets)
+        self.assertIn('boom', event)
+        self.assertEqual([name for name, value in secrets.items() if value in event], [])
+
+        # The defaults of the SDK do collect them, so the check above means something.
+        event = self._error_event({}, secrets)
+        self.assertIn(secrets['body'], event)
+        self.assertIn(secrets['query'], event)
 
 
 class SettingsHardeningTests(SimpleTestCase):
