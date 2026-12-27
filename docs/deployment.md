@@ -52,6 +52,15 @@ SHELLUI_JWKS_URL        = https://id.eu.shellui.com/.well-known/jwks.json
 SHELLUI_ADMIN_URL       = https://admin.shellui.com
 ```
 
+## Upgrading from 1.x
+
+1. Back up the database.
+2. Set `ALLOWED_HOSTS` (include `127.0.0.1` for the container health check) and `CORS_ALLOWED_ORIGINS`. 1.x accepted every host and origin. 2.x refuses all of them when these are unset.
+3. Deploy 2.x. Migrations run at startup.
+4. Link staff accounts with `python manage.py link_shellui_user <username> --sub <Shellui user id>`.
+
+On PostgreSQL the 1.x login tables are kept, so the 1.x image still starts on the upgraded database. A user who already converted their data to a vault cannot read it from 1.x. On other databases the tables are dropped, and going back needs the backup.
+
 ## Backend stack
 
 Two Compose files run Postgres, Redis, Shellui Identity (`shellui/identity-service:0.19.1`), and Seven23. They do not start a frontend. Postgres creates the `seven23` database itself. `docker/postgres-init/01-identity-database.sh` creates the `identity` database and two login roles: `seven23_app` connects only to `seven23`, and `identity_app` connects only to `identity`. The `POSTGRES_USER` superuser is not used in either application URL. Redis requires a password and is not published on the host.

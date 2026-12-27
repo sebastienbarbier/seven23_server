@@ -23,6 +23,8 @@ from seven23.auth.jwks import (
     clear_jwks_cache,
     fetch_jwks,
 )
+from seven23.models.accounts.models import Account
+from seven23.models.currency.models import Currency
 from seven23.models.identity.linking import (
     AmbiguousEmailLink,
     LinkConflict,
@@ -400,6 +402,26 @@ class ShelluiLinkingTests(ShelluiApiTestMixin, TestCase):
                 'ambiguous',
                 'person@example.test',
                 email_verified=True,
+            )
+
+    def test_duplicate_email_links_the_only_user_with_accounts(self):
+        User.objects.create_user('empty', 'person@example.test')
+        owner = User.objects.create_user('owner', 'Person@example.test')
+        currency = Currency.objects.create(name='Euro', sign='EUR')
+        Account.objects.create(owner=owner, name='Main', currency=currency)
+        linked = resolve_user(
+            settings.SHELLUI_ISSUER, 'dup', 'person@example.test', email_verified=True,
+        )
+        self.assertEqual(linked, owner)
+
+    def test_duplicate_email_with_two_owners_is_refused(self):
+        currency = Currency.objects.create(name='Euro', sign='EUR')
+        for name in ('one', 'two'):
+            user = User.objects.create_user(name, 'person@example.test')
+            Account.objects.create(owner=user, name='Main', currency=currency)
+        with self.assertRaises(AmbiguousEmailLink):
+            resolve_user(
+                settings.SHELLUI_ISSUER, 'dup', 'person@example.test', email_verified=True,
             )
 
     def test_unverified_email_does_not_adopt_a_v1_user(self):
