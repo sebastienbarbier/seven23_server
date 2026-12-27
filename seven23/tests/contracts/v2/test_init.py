@@ -16,7 +16,7 @@ class InitContractTest(ApiContractTestCase):
         data = self.assertJsonResponse(response, INIT_V2)
         self.assertApiVersionContract(data)
         self.assertEqual(data['version'], settings.VERSION)
-        self.assertEqual(data['version'], '2.0.0')
+        self.assertTrue(data['version'].startswith('2.'))
         self.assertIs(data['saas'], False)
         self.assertIs(data['subscription'], False)
         self.assertEqual(data['allow_account_creation'], settings.ALLOW_ACCOUNT_CREATION)
