@@ -1,25 +1,27 @@
+"""API maintenance gate and last-seen tracking.
+
+Both use Shellui Bearer authentication. A missing or invalid token is treated
+as anonymous: maintenance mode answers 503, and last-seen is left unchanged.
+DRF still returns 401 when a view requires a valid token.
+"""
 
 from django.http import HttpResponse
 from django.utils import timezone
-from rest_framework.authentication import TokenAuthentication
-from seven23.models.profile.models import Profile
 
 from seven23 import settings
+from seven23.auth.authentication import optional_user
+from seven23.models.profile.models import Profile
+
 
 def maintenance_middleware(get_response):
+    """During maintenance, only Django superusers may call ``/api``."""
 
     def middleware(request):
         if settings.MAINTENANCE and request.path.startswith('/api'):
-            user_auth_tuple = TokenAuthentication().authenticate(request)
-            if user_auth_tuple is not None:
-                (user, token) = user_auth_tuple
-
-                if not user.is_superuser:
-                    return HttpResponse(status=503)
-            else:
+            user = optional_user(request)
+            if user is None or not user.is_superuser:
                 return HttpResponse(status=503)
 
-        # Perform actual request
         response = get_response(request)
         return response
 
@@ -27,39 +29,26 @@ def maintenance_middleware(get_response):
 
 
 def active_user_middleware(get_response):
+    """Record the day of the latest authenticated API call on the profile."""
 
     def middleware(request):
-        user = request.user
+        user = optional_user(request)
+        if user is not None and user.is_authenticated and not user.is_superuser:
+            if not hasattr(user, 'profile'):
+                Profile.objects.create(user=user)
 
-        user_auth_tuple = TokenAuthentication().authenticate(request)
-        if user_auth_tuple is not None:
-            (user, token) = user_auth_tuple
+            now = timezone.now()
+            last_api_call = user.profile.last_api_call
+            day_changed = (
+                now.year != last_api_call.year
+                or now.month != last_api_call.month
+                or now.day != last_api_call.day
+            )
+            if day_changed:
+                user.profile.last_api_call = now
+                user.save()
 
-            if user.is_authenticated and not user.is_superuser:
-
-                # If user has no profile, we create on.
-                if not hasattr(user, 'profile'):
-                    Profile.objects.create(user=user)
-
-                now = timezone.now()
-                last_api_call = user.profile.last_api_call
-                udpate_user = False
-
-                if now.year != last_api_call.year or now.month != last_api_call.month :
-                    # MonthlyActiveUser.objects.update_or_create(year=now.year, month=now.month)
-                    udpate_user = True
-
-                if now.year != last_api_call.year or now.month != last_api_call.month or now.day != last_api_call.day :
-                    # DailyActiveUser.objects.update_or_create(year=now.year, month=now.month, day=now.day)
-                    udpate_user = True
-
-                if udpate_user:
-                    user.profile.last_api_call = now
-                    user.save()
-
-        # Perform actual request
         response = get_response(request)
-
         return response
 
     return middleware

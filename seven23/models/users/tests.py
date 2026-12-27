@@ -1,54 +1,33 @@
-# -*- coding: utf-8 -*-
-"""
-    Test currency
-"""
-import datetime
-from django import forms
-from django.utils import timezone
-from django.test import TestCase
-# Default user model may get swapped out of the system and hence.
+"""Homepage setup status. The page does not create operators."""
+
 from django.contrib.auth.models import User
-from .forms import SuperUserForm
-from django.conf import settings
+from django.test import TestCase
 
-class SuperUserFormTest(TestCase):
-    """
-        Testing currency model objects
-    """
-    def test_superuser_form(self):
-        """
-            Create sub-categories and try to move them from one level up.
-            Check is move_children_right properly moved children's category one level up.
-        """
-        # Delete all users
+
+class HomeSetupTest(TestCase):
+    """POST / must not create a superuser, even on an empty database."""
+
+    def test_post_does_not_create_a_superuser(self):
         User.objects.all().delete()
-        self.assertEqual(User.objects.count() == 0, True)
+        self.assertEqual(User.objects.count(), 0)
 
-        response = self.client.post("/", {
+        response = self.client.post('/', {
             'username': 'test',
             'email': 'admin@seven23.io',
-            'password': 'abcd'
+            'password': 'abcd',
         })
 
-        self.assertEqual(User.objects.count() == 1, True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(User.objects.count(), 0)
+        self.assertContains(response, 'createsuperuser')
+        self.assertNotContains(response, 'type="password"')
 
-        response = self.client.post("/", {
+    def test_second_post_still_creates_nobody(self):
+        User.objects.create_user('already', 'already@seven23.test', 'a-long-password')
+        before = User.objects.count()
+        self.client.post('/', {
             'username': 'test',
             'email': 'admin@seven23.io',
-            'password': 'abcd'
+            'password': 'abcd',
         })
-
-        self.assertEqual(User.objects.count() == 1, True)
-
-        try:
-            form = SuperUserForm({
-                'username': 'test',
-                'email': 'admin@seven23.io',
-                'password': 'abcd'
-            })
-            form.save()
-            raise Exception('Should have raised a ValidationError')
-        except forms.ValidationError as e:
-            self.assertEqual(e.message, 'There is already a superuser')
-
-        self.assertEqual(User.objects.count() == 1, True)
+        self.assertEqual(User.objects.count(), before)

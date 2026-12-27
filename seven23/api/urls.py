@@ -4,40 +4,24 @@
 from django.urls import include, path
 from django.contrib import admin
 
-from rest_framework.authtoken import views
-
 from seven23.api.views import api_health, api_init
-from seven23.api.users.views import revoke_token, email, delete_user
-
-from seven23 import settings
+from seven23.api.users.views import delete_user, user_profile
 
 admin.autodiscover()
 
 urlpatterns = [
-    # Get token from username and password
-    path(r'api-token-auth', views.obtain_auth_token),
-    # Get server instance configurations: api_version, allow_account_creation, id, is_authenticated
-    path(r'init', api_init, name='api.init'),
-    # Container health check: unauthenticated, checks the database connection
-    path(r'health', api_health, name='api.health'),
-    # Accounts from allauth
-    path(r'accounts/',        include('allauth.urls')),
-    # Set of entrypoint for v1
-    path(r'v1/accounts',      include('seven23.api.accounts.urls')),
-    path(r'v1/categories',    include('seven23.api.categories.urls')),
-    path(r'v1/changes',       include('seven23.api.changes.urls')),
-    path(r'v1/currencies',    include('seven23.api.currencies.urls')),
-    path(r'v1/debitscredits', include('seven23.api.debitscredits.urls')),
-    path(r'v1/user/delete', delete_user, name='api.user.delete'),
-    path(r'v1/users/token', revoke_token, name='api.token'),
-    path(r'v1/users/email', email, name='api.email'),
-
-    path(r'v1/rest-auth/',    include('dj_rest_auth.urls')),
+    # Server instance configuration, including the Shellui Identity URL.
+    path('init', api_init, name='api.init'),
+    # Container health check: unauthenticated, checks the database connection.
+    path('health', api_health, name='api.health'),
+    # Set of entrypoint for v1 resources.
+    path('v1/accounts', include('seven23.api.accounts.urls')),
+    path('v1/categories', include('seven23.api.categories.urls')),
+    path('v1/changes', include('seven23.api.changes.urls')),
+    path('v1/currencies', include('seven23.api.currencies.urls')),
+    path('v1/debitscredits', include('seven23.api.debitscredits.urls')),
+    path('v1/user/', user_profile, name='api.user'),
+    path('v1/user/delete', delete_user, name='api.user.delete'),
+    path('v1/user/delete/', delete_user),
+    path('v1/vault/', include('seven23.api.vault.urls')),
 ]
-
-# If creation creation is allowed
-if settings.ALLOW_ACCOUNT_CREATION:
-
-    urlpatterns = urlpatterns + [
-        path(r'v1/rest-auth/registration/', include('dj_rest_auth.registration.urls')),
-    ]

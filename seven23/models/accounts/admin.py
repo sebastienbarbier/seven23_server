@@ -9,6 +9,7 @@ class AccountAdmin(admin.ModelAdmin):
         Admin object
     """
     list_display = ('owner', 'name', 'currency', 'create', 'archived')
+    exclude = ('preferences',)
 
 class AccountGuestsAdmin(admin.ModelAdmin):
     """

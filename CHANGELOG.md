@@ -5,6 +5,52 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [2.0.0] - 2026-12-27
+
+### ✨ Feature
+
+- Add a zero-knowledge vault API. `GET /api/v1/vault/` lists wrapped key slots. `POST /api/v1/vault/slots/` stores a slot of kind `passkey_prf`, `passphrase` or `recovery_key`. `DELETE /api/v1/vault/slots/<id>/` removes one slot owned by the caller and rejects deletion of the last slot. The server stores salt, iv, wrapped key and optional KDF parameters. It refuses a plaintext `cipher` and does not keep a column for one
+- Add `docker-compose.dev.yml` (no `.env`, `runserver`, bind-mounted source, Identity RS256 key generated into a volume) and a production `docker-compose.yml` (`DEBUG=false`, gunicorn, required secrets, health checks, explicit CORS origins) for Postgres, Redis, Shellui Identity (`shellui/identity-service:0.19.1`) and Seven23
+- Add `POST /api/v1/vault/migrate/`. It stores the first vault key slot and all re-encrypted data of a v1 user in one transaction, and refuses the request when the data changed since the client read it. An interrupted migration no longer leaves data locked with a lost key
+- Add `python manage.py link_shellui_user <username> --sub <id>` to link a Shellui user to an existing account, for staff accounts and changed email addresses
+
+### 🚨 Changed
+
+- **Breaking:** replace username, password and DRF token login with Shellui Identity Bearer JWTs. `GET /api/init` now returns `version` as `"2.0.0"`, `api_version` as `[2, 0, 0]`, and `shellui` with `identity_url`, `company_id` and `admin_url`
+- Hosted EU defaults are issuer `https://id.eu.shellui.com`, audience `shellui`, company id `8`, JWKS `<issuer>/.well-known/jwks.json`, and admin URL `https://admin.shellui.com`. Override `SHELLUI_ISSUER`, `SHELLUI_AUDIENCE`, `SHELLUI_COMPANY_ID`, `SHELLUI_JWKS_URL` and `SHELLUI_ADMIN_URL` for a self-hosted Identity server. A missing or blank `SHELLUI_COMPANY_ID` means company `8`. `none` turns the company check off for a private issuer and returns `company_id: null`. `none` refuses to start when the issuer is a public `*.shellui.com` host
+- Access tokens must be RS256 with `iss`, `aud`, `exp`, `iat`, `jti`, `sub` and `token_type` `access`. Signing keys are cached and refreshed when a `kid` is unknown. `company_id` matches as an integer or a numeric string (`8` and `"8"`)
+- The first accepted token for an `(issuer, sub)` pair links a v1 user when `email_verified` is true and exactly one unlinked, non-staff user has the same email, ignoring case. Several adoptable users with that email are rejected. Otherwise a new user is created, with the token email, a generated username, and no usable password. Operators are not adopted by email
+- `GET` and `PATCH /api/v1/user/` return `id`, `email`, `first_name`, `avatar`, `auto_sync`, `key_verified`, `social_networks`, `shellui_is_company_owner`, `shellui_is_staff` and `has_vault`. The `shellui_*` flags repeat token `user_metadata` and are not Django staff. `PATCH` updates `first_name`, `avatar`, `auto_sync`, `key_verified`, and `social_networks` on the signed-in user. `key_verified` is a top-level boolean. Email is read-only
+- `DELETE /api/v1/user/delete` and `DELETE /api/v1/user/` delete the local account and cascaded Seven23 data when the access token has a recent `auth_time`. A password is not required
+- On PostgreSQL the upgrade keeps the 1.x login tables, so the 1.x image can start again if the upgrade is rolled back. Deleting a user still removes their rows
+- When several 1.x users share a verified email, the only one that owns accounts is linked. Sign-in is still refused when none or several do
+- Sign-in with an unverified email is refused when a 1.x user with that email owns accounts. It used to create a new empty account, which looked like lost data
+
+### 🗑 Removed
+
+- Remove `POST /api/api-token-auth`, `/api/v1/rest-auth/` (login, logout, registration, password reset, password change, user details), `/api/v1/users/token`, `/api/v1/users/email` and the allauth HTML routes
+- Remove `django-allauth`, `dj-rest-auth`, `drf-writable-nested` and DRF `TokenAuthentication`. Django admin and `createsuperuser` stay on session authentication
+
+### 🐛 Bug Fixes
+
+- Repair PostgreSQL id sequences that are behind the data, as in a database copied row by row. The upgrade from 1.x stopped with `duplicate key value violates unique constraint "django_content_type_pkey"`, and creating records failed whenever an id was already used
+- Failed sign-ins from one client no longer block the others behind a reverse proxy. The failure limit now applies to bad tokens only, and expired tokens are not counted
+- Accept request bodies up to 32 MB (`DATA_UPLOAD_MAX_MEMORY_SIZE`), so a large account can be migrated or imported
+
+### 🔒 Security
+
+- New API users have no Seven23 password. A v1 email is linked only when `email_verified` is true, the unlinked match is unique, and the local user is not staff or a superuser. A missing verification claim creates a new user and does not adopt an existing one. Staff and superusers are never adopted by email. A concurrent one-to-one conflict returns 401
+- Access tokens longer than 15 minutes are rejected. Account deletion, and deletion of a vault recovery key or the penultimate vault slot, require `auth_time` within five minutes
+- Categories, changes, and debits/credits can be written only on accounts the caller owns or is a guest of with permission `W`. A guest with `R` can read and cannot write
+- The homepage does not create a superuser. Use `createsuperuser`. CSRF middleware is enabled. Password validators apply to operator passwords
+- `ALLOWED_HOSTS` and CORS default to deny. `SecurityMiddleware` sends nosniff, and secure session cookies and HSTS default on when `DEBUG` is false
+- Failed bearer attempts are rate-limited per IP. Vault writes and account deletion have tighter limits. JWKS fetches do not follow redirects, cap the body, and do not refetch a fresh cache for an unknown `kid`
+- Vault slots are capped at eight per user, with length limits on salt, iv, wrapped key, credential id, and KDF parameters. The last-slot delete runs in a transaction and takes a row lock when the database supports it
+- `GET /api/v1/user/` reports Identity metadata as `shellui_is_staff` and `shellui_is_company_owner`. Those fields are display hints, not Django staff. `key_verified` stays writable by the signed-in user so a saved recovery key can clear the client reminder
+- Terms HTML is sanitized. Swagger, Redoc, and the schema require a Django staff session unless `DEBUG` is true. Admin forms omit `blob`, `preferences`, `social_networks`, and wrapped vault keys
+- Production Compose keeps company `8` when `SHELLUI_COMPANY_ID` is blank, splits the Postgres login roles, sets a Redis password, marks Seven23 cookies secure, and publishes ports on `127.0.0.1`. Dev Compose publishes on `127.0.0.1` as well
+- Vault key material is wrapped by the client. Requests that include `cipher` are rejected and the value is not stored
+
 ## [1.7.1] - 2026-12-17
 
 ### ✨ Feature

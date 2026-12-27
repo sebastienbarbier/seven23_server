@@ -83,11 +83,13 @@ class ApiCategoryTest(TransactionTestCase):
                                     })
         assert response.status_code == status.HTTP_201_CREATED
 
+        before = Category.objects.filter(account=self.account2).count()
         response = self.client.post('/api/v1/categories',
                                     {'account':self.account2.id,
                                      'blob': json.dumps(blob)
                                     })
-        assert response.status_code == status.HTTP_201_CREATED
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert Category.objects.filter(account=self.account2).count() == before
 
         response = self.client.get('/api/v1/categories')
         data = response.json()

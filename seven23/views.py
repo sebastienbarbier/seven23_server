@@ -1,31 +1,18 @@
 """
     Main views
 """
-import markdown2
 from seven23 import settings
 from django.shortcuts import render
 from django.contrib.auth.models import User
-from django import forms
 
-from seven23.models.terms.models import TermsAndConditions
 from seven23.models.currency.models import Currency
-from seven23.models.users.forms import SuperUserForm
 
 def home(request):
+    """Status page for a self-hosted instance.
 
-    form = SuperUserForm()
-
-    # We manage form if POST request before initialising states
-    if request.method == "POST":
-        form = SuperUserForm(request.POST)
-
-        # If form is valid we save it
-        if form.is_valid():
-            try:
-                form.save()
-            except forms.ValidationError as e:
-                # If we receive ValidationError, it means a superuser already exist, we can ignore
-                pass
+    The first operator is created with ``manage.py createsuperuser``. This
+    view never creates a user, including when the database is empty.
+    """
 
     # We define current states
     is_database_ready = True
@@ -48,7 +35,6 @@ def home(request):
 
     return render(request, 'self-hosted.html', {
         'settings': settings,
-        'form': form,
         'user': request.user,
         'is_database_ready': is_database_ready,
         'is_fixtures_loaded': is_fixtures_loaded,

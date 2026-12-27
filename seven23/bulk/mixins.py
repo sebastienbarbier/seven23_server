@@ -71,7 +71,10 @@ class BulkDestroyModelMixin:
         if not self.allow_bulk_destroy(qs, filtered):
             return Response(status=status.HTTP_400_BAD_REQUEST)
 
-        self.perform_bulk_destroy(filtered)
+        objects = list(filtered)
+        for obj in objects:
+            self.check_object_permissions(request, obj)
+        self.perform_bulk_destroy(objects)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     def perform_destroy(self, instance):
