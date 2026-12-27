@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### 🐛 Bug Fixes
 
+- Repair PostgreSQL id sequences that are behind the data, as in a database copied row by row. The upgrade from 1.x stopped with `duplicate key value violates unique constraint "django_content_type_pkey"`, and creating records failed whenever an id was already used
 - Failed sign-ins from one client no longer block the others behind a reverse proxy. The failure limit now applies to bad tokens only, and expired tokens are not counted
 - Accept request bodies up to 32 MB (`DATA_UPLOAD_MAX_MEMORY_SIZE`), so a large account can be migrated or imported
 
