@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 - On PostgreSQL the upgrade keeps the 1.x login tables, so the 1.x image can start again if the upgrade is rolled back. Deleting a user still removes their rows
 - When several 1.x users share a verified email, the only one that owns accounts is linked. Sign-in is still refused when none or several do
+- Sign-in with an unverified email is refused when a 1.x user with that email owns accounts. It used to create a new empty account, which looked like lost data
 
 ### 🐛 Bug Fixes
 

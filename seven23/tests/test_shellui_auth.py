@@ -424,6 +424,26 @@ class ShelluiLinkingTests(ShelluiApiTestMixin, TestCase):
                 settings.SHELLUI_ISSUER, 'dup', 'person@example.test', email_verified=True,
             )
 
+    def test_unverified_email_of_a_user_with_accounts_is_refused(self):
+        legacy = User.objects.create_user('legacy', 'person@seven23.test')
+        currency = Currency.objects.create(name='Euro', sign='EUR')
+        Account.objects.create(owner=legacy, name='Main', currency=currency)
+        for options in ({'email_verified': False}, {'drop': ('email_verified',)}):
+            response = self.client.get(
+                '/api/v1/user/',
+                **self.keys.authorization(sub='person', email='Person@seven23.test', **options),
+            )
+            self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+            self.assertIn('not verified', response.json()['detail'])
+        self.assertEqual(User.objects.count(), 1)
+        self.assertEqual(ShelluiIdentity.objects.count(), 0)
+
+        # The same person proves the address later and gets the data.
+        response = self.client.get(
+            '/api/v1/user/', **self.keys.authorization(sub='person', email='person@seven23.test'),
+        )
+        self.assertEqual(response.json()['id'], legacy.id)
+
     def test_unverified_email_does_not_adopt_a_v1_user(self):
         legacy = User.objects.create_user('legacy', 'victim@seven23.test', password='v1-password')
         missing = self.client.get(
